@@ -1,0 +1,14 @@
+<?xml version="1.0"?>
+<!-- No key or mouse bindings, so a connected keyboard cannot leave the page. -->
+<labwc_config>
+  <core>
+    <decoration>client</decoration>
+    <allowTearing>no</allowTearing>
+  </core>
+  <keyboard>
+    <keybind key="W-Escape"><action name="None" /></keybind>
+  </keyboard>
+  <mouse>
+    <context name="Root"><mousebind button="Right" action="Press"><action name="None" /></mousebind></context>
+  </mouse>
+</labwc_config>

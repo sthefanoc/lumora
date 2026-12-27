@@ -1,0 +1,58 @@
+[Unit]
+Description=Lumora player agent
+# The network is deliberately not listed. A start limit would end in a screen
+# that nothing repairs, so restarts are slowed down instead.
+Wants=lumora-clock.service lumora-provision.service
+After=lumora-clock.service lumora-provision.service systemd-timesyncd.service
+ConditionPathExists=/etc/lumora/agent.json
+StartLimitIntervalSec=0
+
+[Service]
+Type=notify
+NotifyAccess=all
+ExecStart=/opt/lumora/bin/node --disable-warning=ExperimentalWarning /opt/lumora/player.js
+TimeoutStartSec=30
+WatchdogSec=30
+Restart=always
+RestartSec=2
+RestartSteps=5
+RestartMaxDelaySec=60
+User=lumora-agent
+Group=lumora-agent
+StateDirectory=lumora
+StateDirectoryMode=0700
+RuntimeDirectory=lumora
+RuntimeDirectoryMode=0755
+UMask=0022
+# The kernel ends the browser first when memory runs out.
+OOMScoreAdjust=-500
+
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectProc=invisible
+RemoveIPC=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+# The agent has no network functions yet. Task M2-05 replaces this rule.
+IPAddressDeny=any
+IPAddressAllow=localhost
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,19 @@
+[Unit]
+Description=Write the Lumora configuration of this device
+ConditionPathExists=/boot/firmware/lumora/device.json
+RequiresMountsFor=/boot/firmware /etc
+Before=lumora-agent.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/opt/lumora/bin/node /opt/lumora/provision.js
+UMask=0022
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+PrivateDevices=yes
+PrivateNetwork=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ConfigurationDirectory=lumora
