@@ -53,6 +53,8 @@ Applications go in `apps/` and shared code in `packages/`, as described in [the 
 
 `@lumora/contracts` holds the versioned schemas shared by the API, worker, agent and renderer. TypeScript types are inferred from the schemas, so the two cannot diverge. It exports TypeScript source and has no build step. It also defines the [player loopback contract](player-loopback.md) and holds [signed manifest fixtures](../packages/contracts/fixtures/README.md).
 
+`@lumora/signing` signs manifests and checks device signatures. The private manifest key comes from the caller, so no key is in the repository. The tests create their own.
+
 Pin dependencies to exact versions and commit the lockfile. TypeScript stays on 6.0 until typescript-eslint supports a newer release. Pin GitHub Actions by commit SHA with the version in a comment.
 
 ## Known broken links

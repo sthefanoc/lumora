@@ -8,7 +8,8 @@
 - The device creates an Ed25519 key pair and sends the code with its public key. One atomic update consumes the code. Two simultaneous claims cannot both succeed.
 - The binding stays pending for up to one hour. Device and console both show the first 16 bytes of the public key's SHA-256 digest, as eight groups of four hexadecimal characters. An administrator compares them and confirms.
 - Confirming a replacement revokes the screen's previous binding in the same transaction.
-- Keys are rotated by pairing again.
+- A binding that nobody confirms in time cannot authenticate or be confirmed. The device then receives `invalid_token`, because only a revocation may remove its content.
+- Keys are rotated by pairing again. Every pairing needs a new key, and the API refuses one that it has seen.
 
 **Authentication.**
 
@@ -34,6 +35,8 @@ lumora-device-auth-v1
 | Challenges and token requests | 600 per minute per source address |
 | Tokens issued after a valid signature | 10 per minute per binding |
 | Failed human authentication | 30 per minute per source address |
+
+A limit applies to any 60 seconds. Refused requests do not count. A failed sign-in above the limit gets 429 instead of 401, but a valid token always works. Signed tokens cannot be guessed, and people who share an address must not lock each other out.
 
 No limit counts unauthenticated requests against a binding, and a new challenge does not cancel an earlier one. Knowing a binding ID is therefore not enough to block that device.
 
