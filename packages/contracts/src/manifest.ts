@@ -149,7 +149,12 @@ export const manifestPayloadSchema = z
     };
 
     const { logoDigest } = payload.branding;
-    if (logoDigest !== null) use(logoDigest, ['branding', 'logoDigest']);
+    if (logoDigest !== null) {
+      const path = ['branding', 'logoDigest'];
+      if (use(logoDigest, path)?.mimeType === 'video/mp4') {
+        report(path, 'A logo must be a JPEG or PNG image');
+      }
+    }
 
     const ids = new Set<string>();
     payload.items.forEach((item, index) => {

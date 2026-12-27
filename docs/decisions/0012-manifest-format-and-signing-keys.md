@@ -35,7 +35,7 @@ All fields are required. `null` is allowed only where stated.
 | `timeZone`, `locale` | IANA zone, and one of `pt-BR`, `en`, `es`, `fr` |
 | `template` | `portrait-v1` |
 | `hours` | `"always"` or weekly intervals |
-| `branding` | Venue `name` of 1 to 60 characters, and `logoDigest` or `null` |
+| `branding` | Venue `name` of 1 to 60 characters, and `logoDigest` or `null`. The logo asset is a JPEG or PNG, never MP4. |
 | `assets` | One entry for each digest used by `branding` or `items`, without duplicates |
 | `items` | At most 500, with unique `id` |
 

@@ -247,6 +247,20 @@ describe('manifestPayloadSchema', () => {
     expect(check({ ...plain, ...change })).toEqual([path]);
   });
 
+  it.each([
+    ['image/jpeg', []],
+    ['image/png', []],
+    ['video/mp4', ['branding.logoDigest']],
+  ])('checks a logo of type %s', (mimeType, expected) => {
+    expect(
+      check({
+        ...plain,
+        branding: payload.branding,
+        assets: [{ ...logoAsset, mimeType }],
+      }),
+    ).toEqual(expected);
+  });
+
   it('rejects a duplicate asset', () => {
     expect(
       check({ ...payload, assets: [...payload.assets, stillAsset] }),
