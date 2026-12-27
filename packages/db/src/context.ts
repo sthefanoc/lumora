@@ -94,6 +94,51 @@ export function withDevice<T>(
   });
 }
 
+/** A job that `claimJob` leased to this worker. */
+export interface JobLease {
+  organizationId: string;
+  id: string;
+  leaseToken: string;
+}
+
+/** Another worker may have the job now, so nothing more may be written. */
+export class LeaseLostError extends Error {
+  constructor() {
+    super('The lease of the job has ended');
+    this.name = 'LeaseLostError';
+  }
+}
+
+/**
+ * Runs `work` in the organization of a leased job. The database derives the
+ * organization from the lease in every statement. The lock on the job keeps
+ * other workers from claiming it until the transaction ends, so a result is
+ * stored either under a valid lease or not at all.
+ */
+export function withJob<T>(
+  database: PrismaClient,
+  { organizationId, id, leaseToken }: JobLease,
+  work: (transaction: Transaction) => Promise<T>,
+): Promise<T> {
+  return database.$transaction(async (transaction) => {
+    await configure(transaction, {
+      context: 'worker',
+      organization_id: organizationId,
+      job_id: id,
+      lease_token: leaseToken,
+    });
+    // The columns are compared again after waiting for a lock.
+    const rows = await transaction.$queryRaw<unknown[]>(Prisma.sql`
+      SELECT 1 FROM public.jobs
+      WHERE organization_id = ${organizationId}::uuid AND id = ${id}::uuid
+        AND lease_token = ${leaseToken}::uuid
+        AND leased_until > statement_timestamp()
+      FOR UPDATE`);
+    if (rows.length === 0) throw new LeaseLostError();
+    return work(transaction);
+  });
+}
+
 function setContext(
   transaction: Transaction,
   context: 'identity' | 'member' | 'grant',

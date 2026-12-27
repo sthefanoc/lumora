@@ -13,6 +13,7 @@
     "dev:down": "docker compose --file deploy/dev/compose.yaml down",
     "dev:reset": "docker compose --file deploy/dev/compose.yaml down --volumes",
     "dev:up": "pnpm run generate && node deploy/dev/up.ts",
+    "dev:worker": "pnpm --filter @lumora/worker build && node --env-file=deploy/dev/worker.env apps/worker/dist/main.js",
     "dev:verify": "node deploy/dev/verify.ts",
     "docs:check": "node tools/check-docs.ts",
     "format": "prettier --write .",

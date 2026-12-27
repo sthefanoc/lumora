@@ -14,6 +14,8 @@ export interface TestDatabase {
   ownerUrl: string;
   /** Member of the runtime role, like the API in a deployment. */
   apiUrl: string;
+  /** Member of the worker role. */
+  workerUrl: string;
   drop: () => Promise<void>;
 }
 
@@ -24,13 +26,14 @@ export async function createTestDatabase(
   const name = `lumora_test_${randomBytes(6).toString('hex')}`;
   const owner = `${name}_owner`;
   const api = `${name}_api`;
+  const worker = `${name}_worker`;
   const password = randomBytes(16).toString('hex');
 
   await administer(async (client) => {
     // Roles are shared by the server. The lock keeps parallel files apart.
     await client.query('BEGIN');
     await client.query(`SELECT pg_advisory_xact_lock(hashtext('lumora_test'))`);
-    for (const role of ['lumora_api', 'lumora_functions']) {
+    for (const role of ['lumora_api', 'lumora_worker', 'lumora_functions']) {
       const { rowCount } = await client.query(
         'SELECT FROM pg_roles WHERE rolname = $1',
         [role],
@@ -42,6 +45,9 @@ export async function createTestDatabase(
     );
     await client.query(
       `CREATE ROLE ${api} LOGIN PASSWORD '${password}' IN ROLE lumora_api`,
+    );
+    await client.query(
+      `CREATE ROLE ${worker} LOGIN PASSWORD '${password}' IN ROLE lumora_worker`,
     );
     await client.query('COMMIT');
     await client.query(`CREATE DATABASE ${name} OWNER ${owner}`);
@@ -61,10 +67,11 @@ export async function createTestDatabase(
     adminUrl: admin.href,
     ownerUrl: url(owner),
     apiUrl: url(api),
+    workerUrl: url(worker),
     drop: () =>
       administer(async (client) => {
         await client.query(`DROP DATABASE ${name} WITH (FORCE)`);
-        await client.query(`DROP ROLE ${owner}, ${api}`);
+        await client.query(`DROP ROLE ${owner}, ${api}, ${worker}`);
       }),
   };
   if (options.migrate) {

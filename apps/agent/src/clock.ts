@@ -3,7 +3,7 @@ import { messageOf, type Log } from './log.ts';
 
 /** Clock trust as defined in decision 0004. */
 
-const DRIFT_BUDGET_MS = 120_000;
+export const DRIFT_BUDGET_MS = 120_000;
 const JUMP_MS = 2_000;
 const SAVE_INTERVAL_MS = 60_000;
 const RETRY_INTERVAL_MS = 60_000;
@@ -117,7 +117,7 @@ export class TrustedClock {
       !this.#isSaved ||
       (this.#trusted && monotonicMs - this.#savedAtMs >= SAVE_INTERVAL_MS)
     ) {
-      this.#save();
+      this.save();
     }
   }
 
@@ -184,7 +184,7 @@ export class TrustedClock {
 
     this.#trusted = timeMs !== null;
     if (timeMs !== null) this.#last = { timeMs, atMs: monotonicMs };
-    this.#save();
+    this.save();
   }
 
   #synchronizedMs(): number | null {
@@ -209,7 +209,8 @@ export class TrustedClock {
     }
   }
 
-  #save(): void {
+  /** Saves the time now, for example before a stop. */
+  save(): void {
     const monotonicMs = this.#source.monotonicMs();
     this.#savedAtMs = monotonicMs;
     this.#isSaved = this.#storage.saveClock({

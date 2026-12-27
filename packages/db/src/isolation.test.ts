@@ -196,6 +196,19 @@ async function seedTenant(name: string): Promise<Tenant> {
     });
   });
   // Rows that the other steps do not leave behind.
+  await inOrganization(administrator, id, async (transaction) => {
+    const asset = await transaction.asset.create({
+      data: {
+        organizationId: id,
+        sourceMimeType: 'image/png',
+        sourceLength: 1,
+        sourceDigest: 'a'.repeat(64),
+      },
+    });
+    await transaction.job.createMany({
+      data: { organizationId: id, kind: 'asset.clean', subjectId: asset.id },
+    });
+  });
   const pending = await invite(administrator, id, 'editor', `${name}-pending`);
   await inOrganization(administrator, id, async (transaction) => {
     for (const venueId of venues) {

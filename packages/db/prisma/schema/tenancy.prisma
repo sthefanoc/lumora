@@ -23,6 +23,8 @@ model Organization {
   venues       Venue[]
   accessGrants AccessGrant[]
   auditEvents  AuditEvent[]
+  assets       Asset[]
+  jobs         Job[]
 
   @@map("organizations")
 }

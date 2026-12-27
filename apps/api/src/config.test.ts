@@ -8,6 +8,10 @@ const production = {
   OIDC_AUDIENCE: 'lumora-api',
   OIDC_MFA_AMR_VALUES: 'otp, hwk',
   CONSOLE_URL: 'https://console.lumora.net/',
+  STORAGE_ENDPOINT: 'https://storage.lumora.net/',
+  STORAGE_BUCKET: 'lumora-media',
+  STORAGE_ACCESS_KEY_ID: 'storage-key-id',
+  STORAGE_SECRET_ACCESS_KEY: 'storage-secret',
 };
 const development = {
   LUMORA_ENV: 'development',
@@ -16,6 +20,10 @@ const development = {
   OIDC_AUDIENCE: 'lumora-api',
   OIDC_MFA_ACR_VALUES: 'mfa',
   CONSOLE_URL: 'http://localhost:5173',
+  STORAGE_ENDPOINT: 'http://localhost:59000',
+  STORAGE_BUCKET: 'lumora-media',
+  STORAGE_ACCESS_KEY_ID: 'storage-key-id',
+  STORAGE_SECRET_ACCESS_KEY: 'storage-secret',
 };
 
 describe('loadConfig', () => {
@@ -32,6 +40,14 @@ describe('loadConfig', () => {
         mfaAmrValues: ['otp', 'hwk'],
       },
       consoleUrl: 'https://console.lumora.net',
+      storage: {
+        endpoint: 'https://storage.lumora.net',
+        region: 'us-east-1',
+        bucket: 'lumora-media',
+        accessKeyId: 'storage-key-id',
+        secretAccessKey: 'storage-secret',
+      },
+      pendingUploadLimit: 20,
       trustedProxies: [],
       rateLimits: {
         claims: 10,
@@ -62,6 +78,7 @@ describe('loadConfig', () => {
     ['TRUSTED_PROXIES', '0.0.0.0/0'],
     ['TRUSTED_PROXIES', '10.0.0.0/33'],
     ['RATE_LIMIT_CLAIMS', '0'],
+    ['PENDING_UPLOAD_LIMIT', '0'],
     ['RATE_LIMIT_DEVICE_TOKENS', 'none'],
   ])('refuses %s=%s', (name, value) => {
     expect(() => loadConfig({ ...production, [name]: value })).toThrow(name);

@@ -7,7 +7,9 @@ import {
   type NestFastifyApplication,
 } from '@nestjs/platform-fastify';
 import type { PrismaClient } from '@lumora/db';
+import { Storage } from '@lumora/storage';
 import { LogController, type FastifyServerOptions } from 'fastify';
+import { AssetsController } from './assets/assets.ts';
 import { AuthenticationGuard, TokenVerifier } from './authentication.ts';
 import type { Config } from './config.ts';
 import { BindingsController } from './devices/bindings.ts';
@@ -33,6 +35,7 @@ import { CONFIG } from './tokens.ts';
 @Module({
   controllers: [
     AccessGrantsController,
+    AssetsController,
     AuditEventsController,
     BindingsController,
     DeviceController,
@@ -62,6 +65,7 @@ class AppModule {
       providers: [
         { provide: CONFIG, useValue: config },
         { provide: DATABASE, useValue: database },
+        { provide: Storage, useValue: new Storage(config.storage) },
         { provide: TokenVerifier, useValue: new TokenVerifier(config.oidc) },
       ],
     };

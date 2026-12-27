@@ -2,7 +2,7 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { Prisma, PrismaClient } from './generated/client.ts';
 
 export interface DatabaseOptions {
-  /** Connection string of a login role that is a member of `lumora_api`. */
+  /** Connection string of a login role that is a member of a runtime role. */
   url: string;
   maxConnections?: number;
 }
@@ -23,20 +23,28 @@ export function createDatabase({
   });
 }
 
+/** Group roles of the services. A login role is a member of exactly one. */
+export type RuntimeRole = 'lumora_api' | 'lumora_worker';
+
 /**
  * Rejects a connection that could bypass row policies: a superuser, a role
- * with BYPASSRLS, the owner of the tables or a member of either.
+ * with BYPASSRLS, the owner of the tables, the other service or a member of any.
  */
-export async function assertRuntimeRole(database: PrismaClient): Promise<void> {
+export async function assertRuntimeRole(
+  database: PrismaClient,
+  runtimeRole: RuntimeRole,
+): Promise<void> {
+  const otherRole =
+    runtimeRole === 'lumora_api' ? 'lumora_worker' : 'lumora_api';
   const [role] = await database.$queryRaw<
     { runtime: boolean; privileged: boolean }[]
   >(Prisma.sql`
     SELECT
-      pg_has_role(current_user, 'lumora_api', 'USAGE') AS runtime,
+      pg_has_role(current_user, ${runtimeRole}, 'USAGE') AS runtime,
       EXISTS (
         SELECT FROM pg_roles r
         WHERE pg_has_role(current_user, r.oid, 'MEMBER')
-          AND (r.rolsuper OR r.rolbypassrls OR r.rolname = 'lumora_functions'
+          AND (r.rolsuper OR r.rolbypassrls OR r.rolname IN ('lumora_functions', ${otherRole})
             OR EXISTS (
               SELECT FROM pg_class c
               WHERE c.relowner = r.oid
@@ -44,7 +52,7 @@ export async function assertRuntimeRole(database: PrismaClient): Promise<void> {
       ) AS privileged`);
   if (!role?.runtime || role.privileged) {
     throw new Error(
-      'The database role must be a member of lumora_api without elevated privileges',
+      `The database role must be a member of ${runtimeRole} without elevated privileges`,
     );
   }
 }

@@ -4,6 +4,7 @@ import { createServer, type AddressInfo } from 'node:net';
 import { createDatabase, type PrismaClient } from '@lumora/db';
 import { addOperator } from '@lumora/db/deploy';
 import { createTestDatabase, type TestDatabase } from '@lumora/db/testing';
+import { testStorageConfig } from '@lumora/storage/testing';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import {
   createTestIssuer,
@@ -155,9 +156,14 @@ export class TestService {
       OIDC_AUDIENCE: 'lumora-api',
       OIDC_MFA_ACR_VALUES: 'mfa',
       CONSOLE_URL: 'http://localhost:5173',
+      STORAGE_ENDPOINT: testStorageConfig.endpoint,
+      STORAGE_BUCKET: testStorageConfig.bucket,
+      STORAGE_ACCESS_KEY_ID: testStorageConfig.accessKeyId,
+      STORAGE_SECRET_ACCESS_KEY: testStorageConfig.secretAccessKey,
       // Tests fail to sign in more often than the default allows. The tests of
       // the limits use the defaults.
       RATE_LIMIT_FAILED_SIGN_INS: '1000',
+      PENDING_UPLOAD_LIMIT: '1000',
       ...environment,
     });
     const connection = createDatabase({ url: config.databaseUrl });

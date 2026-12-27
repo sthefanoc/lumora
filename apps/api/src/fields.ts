@@ -15,7 +15,10 @@ export const hours = hoursSchema.refine(
   (value) => value === 'always' || value.length <= 100,
 );
 
-/** A logo needs an uploaded asset, which does not exist yet. */
+/**
+ * M2-04 enables logos. It accepts the digest of a publishable image of the
+ * organization, and keeps a logo in use from being deleted.
+ */
 export const branding = z.strictObject({
   name: line(60),
   logoDigest: z.null(),

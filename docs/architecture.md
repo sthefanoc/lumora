@@ -34,7 +34,7 @@ Use UUIDs and UTC timestamps. Include organization_id in every tenant key and fo
 | Manifest | Per-screen increasing generation, binding ID, schema, payload, signature, creation time and activation receipt |
 | Playback, heartbeat, audit | Unique device/event ID, media revision, timing, outcome, diagnostics and attributable administrative actions |
 
-Stage uploads in quarantine. Inspect actual type, size, dimensions and duration in an isolated worker. Limit source files to 100 MiB. Normalize to JPEG/PNG or silent H.264 MP4, yuv420p, up to 1080p30. Reject malformed inputs, unsupported codecs and expired rights. [Decision 0013](decisions/0013-upload-processing-and-digests.md) sets the processing limits and names both digests. Clean orphaned uploads after 24 hours. Retain published objects through the authorized offline window.
+Stage uploads in quarantine. Inspect actual type, size, dimensions and duration in an isolated worker. Limit source files to 100 MiB. Normalize to JPEG/PNG or silent H.264 MP4, yuv420p, up to 1080p30. Reject malformed inputs, unsupported codecs and expired rights. [Decision 0013](decisions/0013-upload-processing-and-digests.md) sets the processing limits and names both digests. Clean orphaned uploads after 24 hours. [Background worker](worker.md) describes the implementation. Retain published objects through the authorized offline window.
 
 ## HTTP interface
 
@@ -65,7 +65,8 @@ Requests by people name their organization in the X-Organization-Id header. List
 | POST /bindings/{id}/confirm | Fingerprint → current binding, previous one revoked |
 | POST /bindings/{id}/revoke | Administrator or operator. Reason → revoked binding |
 | POST /devices/challenges, POST /devices/tokens | Binding ID → one-use nonce, then signed nonce → 15-minute token |
-| POST /assets | Type, source length, source digest and rights expiry or null → asset ID and constrained upload URL. Storage completion triggers inspection. |
+| POST /assets | Type, source length, source digest and rights expiry or null → asset ID and constrained upload URL |
+| POST /assets/{id}/complete | Confirms the stored upload → 202 and the state. Starts inspection once. |
 | GET /assets, GET /assets/{id} | Processing state, normalized digest or failure code |
 | GET, POST /notices, GET, POST /campaigns | Draft fields → revision ID and ETag |
 | GET, PATCH /notices/{id}, GET, PATCH /campaigns/{id} | Draft fields and If-Match → new revision ID and ETag |

@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
-import { call, expectSuccess, run, signIn, withApi } from './environment.ts';
+import { createHash, randomUUID } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
+import { createPng } from '../../apps/worker/src/testing.ts';
+import {
+  call,
+  expectSuccess,
+  run,
+  signIn,
+  withApi,
+  withWorker,
+} from './environment.ts';
 
 // Checks the seeded development stack from the outside. CI runs it after the
 // tests.
@@ -39,7 +48,51 @@ await withApi(async () => {
   );
   const withoutMfa = await signIn('horizonte-administrator', false);
   assert.equal((await call(withoutMfa, 'GET', '/venues')).status, 403);
+
+  await withWorker(() => verifyUpload(administrator));
 });
+
+interface Asset {
+  id: string;
+  state: string;
+  width: number;
+  height: number;
+  publishable: boolean;
+  upload: { url: string; method: string; headers: Record<string, string> };
+}
+
+/** Uploads a picture like the console does and waits for the worker. */
+async function verifyUpload(administrator: string): Promise<void> {
+  const picture = createPng(2400, 1200, 1200);
+  const { id, upload } = await expectSuccess<Asset>(
+    administrator,
+    'POST',
+    '/assets',
+    {
+      mimeType: 'image/png',
+      sourceLength: picture.length,
+      sourceDigest: createHash('sha256').update(picture).digest('hex'),
+      rightsExpireAt: null,
+    },
+  );
+  const { method, headers } = upload;
+  const stored = await fetch(upload.url, { method, headers, body: picture });
+  assert.equal(stored.status, 200);
+  await expectSuccess(administrator, 'POST', `/assets/${id}/complete`);
+
+  const read = () =>
+    expectSuccess<Asset>(administrator, 'GET', `/assets/${id}`);
+  let asset = await read();
+  for (let tries = 0; asset.state === 'processing' && tries < 60; tries += 1) {
+    await delay(500);
+    asset = await read();
+  }
+  const { state, width, height, publishable } = asset;
+  assert.deepEqual(
+    { state, width, height, publishable },
+    { state: 'ready', width: 1920, height: 960, publishable: true },
+  );
+}
 
 // The bucket is private, and its credentials reach it.
 const object = `http://localhost:59000/lumora-development/verify-${randomUUID()}`;

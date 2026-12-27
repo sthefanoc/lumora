@@ -23,7 +23,7 @@
 | Identity | Verified OIDC subject, before an organization is chosen | The caller's user record, their memberships and the names of those organizations. The first sign-in creates the user record. After that only the console language is writable. An operator also sees their own operator record and grants. |
 | Member | `X-Organization-Id` header, checked against the caller's membership | Administrator: the organization. Editor: venue-scoped rows of assigned venues, plus read access to approved campaigns and assets published to those venues. |
 | Device | Verified token and current binding | Its own binding, screen, manifest, assets and events |
-| Worker | The claimed job's organization | The job's organization |
+| Worker | A claimed job and its lease token | The job itself and the assets of its organization, while the lease lasts |
 | Operator grant | An unexpired access grant for one organization | That organization, read-only |
 
 - A few operations must act before one of these contexts exists or across organizations. Each uses one database function with fixed inputs and outputs, and nothing else can:

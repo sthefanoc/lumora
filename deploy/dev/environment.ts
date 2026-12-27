@@ -45,6 +45,28 @@ export async function withApi(work: () => Promise<void>): Promise<void> {
   }
 }
 
+/** Runs `work` while a built worker processes uploads. */
+export async function withWorker(work: () => Promise<void>): Promise<void> {
+  await run('pnpm', ['--filter', '@lumora/worker', 'build'], { cwd: root });
+  const worker = spawn(
+    process.execPath,
+    ['--env-file=deploy/dev/worker.env', 'apps/worker/dist/main.js'],
+    { cwd: root, stdio: ['ignore', 'ignore', 'inherit'] },
+  );
+  const exit = once(worker, 'exit');
+  try {
+    await Promise.race([
+      work(),
+      exit.then(() => {
+        throw new Error('The worker ended');
+      }),
+    ]);
+  } finally {
+    worker.kill();
+    await exit;
+  }
+}
+
 /** Signs in through the authorization code flow with PKCE, like the console. */
 export async function signIn(subject: string, mfa: boolean): Promise<string> {
   const verifier = randomBytes(32).toString('base64url');

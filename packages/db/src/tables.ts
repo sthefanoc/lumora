@@ -33,6 +33,7 @@ export const tables: Readonly<
     scope: 'organization',
     exceptions: { identity_select: 'Operators see grants given to them' },
   },
+  assets: { scope: 'organization' },
   audit_events: {
     scope: 'organization',
     exceptions: { actor_insert: 'Every member records their own actions' },
@@ -54,6 +55,7 @@ export const tables: Readonly<
     },
   },
   invitations: { scope: 'organization' },
+  jobs: { scope: 'organization' },
   manifests: {
     scope: 'venue',
     exceptions: { device_select: 'A device reads its own manifests' },

@@ -118,7 +118,12 @@ export class Player implements Playback {
       options.clock,
       {
         clock: () => store.clock(),
-        saveClock: (record) => this.#attempt(() => store.saveClock(record)),
+        // A saved time also means that the journal was complete until then.
+        saveClock: (record) =>
+          this.#attempt(() => {
+            options.journal.flush();
+            store.saveClock(record);
+          }),
       },
       () => earliestTime(options.buildTimeMs, this.#set),
       options.log,
@@ -157,6 +162,7 @@ export class Player implements Playback {
   step(): void {
     this.#clock.tick();
     this.#restoreStorage();
+    this.#settleJournal();
     this.#attempt(() => {
       this.#reload();
     });
@@ -170,7 +176,13 @@ export class Player implements Playback {
     this.#restoreStorage();
     if (journal.needsFlush) {
       log('events-lost', { count: journal.unsavedCount });
+      return;
     }
+    // The next run measures the silence from here.
+    this.#clock.save();
+    this.#attempt(() => {
+      journal.close();
+    });
   }
 
   connect(connection: Connection): void {
@@ -417,6 +429,15 @@ export class Player implements Playback {
     if (key !== this.#lastState) this.#sequence += 1;
     this.#lastState = key;
     this.#connection?.send({ ...state, sequence: this.#sequence });
+  }
+
+  #settleJournal(): void {
+    const nowMs = this.#clock.now();
+    if (nowMs === null) return;
+    this.#attempt(() => {
+      const gap = this.#options.journal.settle(nowMs, this.#options.clock);
+      if (gap) this.#options.log('reporting-incomplete', { ...gap });
+    });
   }
 
   #prune(): void {

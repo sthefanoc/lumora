@@ -23,6 +23,11 @@ const contextHelpers = [
   'app.operator_id()',
   'app.user_id()',
 ];
+/** The API has no right to call these. */
+const workerFunctions = [
+  'app.claim_job(text[])',
+  'app.worker_organization_id()',
+];
 /** Triggers that need to see rows which the caller cannot. */
 const triggers = [
   'app.apply_heartbeat()',
@@ -113,6 +118,8 @@ describe('row-level security', () => {
   const venueForm = `${inOrganization}
     AND ((SELECT app.reads_all_venues()) OR ${assigned})`;
 
+  const inJob = 'organization_id = (SELECT app.worker_organization_id())';
+
   /** Applies a change, checks the schema and undoes the change. */
   async function problemsAfter(
     sql: string,
@@ -142,6 +149,15 @@ describe('row-level security', () => {
     ],
     ['narrower form', policy(`${venueForm} AND id IS NOT NULL`)],
     ['no policy', table],
+    [
+      'worker form',
+      `${policy(inJob, 'lumora_worker')}
+       GRANT SELECT ON public.notices TO lumora_worker;`,
+    ],
+    [
+      'narrower worker form',
+      policy(`${inJob} AND id IS NOT NULL`, 'lumora_worker'),
+    ],
   ])('accepts a new table with the %s', async (_, sql) => {
     expect(await problemsAfter(sql)).toEqual([]);
   });
@@ -176,6 +192,17 @@ describe('row-level security', () => {
       'hides an alternative',
       policy(`(${inOrganization} OR true) AND (SELECT app.reads_all_venues())`),
       'not a standard form',
+    ],
+    ['is open to the worker', policy('true', 'lumora_worker'), 'worker form'],
+    [
+      'gives the worker an alternative',
+      policy(`${inJob} OR true`, 'lumora_worker'),
+      'worker form',
+    ],
+    [
+      'accepts any new row of the worker',
+      policy('true', 'lumora_worker', 'INSERT'),
+      'worker form',
     ],
     ['ignores the venue', policy(inOrganization), 'not a standard form'],
     ['ignores the organization', policy(assigned), 'not a standard form'],
@@ -251,14 +278,14 @@ describe('row-level security', () => {
     expect(
       await column(`
         SELECT rolname AS value FROM pg_roles
-        WHERE rolname IN ('lumora_api', 'lumora_functions')
+        WHERE rolname IN ('lumora_api', 'lumora_functions', 'lumora_worker')
           AND NOT (rolsuper OR rolbypassrls OR rolcanlogin OR rolcreaterole)
         ORDER BY 1`),
-    ).toEqual(['lumora_api', 'lumora_functions']);
+    ).toEqual(['lumora_api', 'lumora_functions', 'lumora_worker']);
     expect(
       await column(`
         SELECT relname AS value FROM pg_class c JOIN pg_roles r ON r.oid = c.relowner
-        WHERE r.rolname IN ('lumora_api', 'lumora_functions')`),
+        WHERE r.rolname IN ('lumora_api', 'lumora_functions', 'lumora_worker')`),
     ).toEqual([]);
   });
 
@@ -285,18 +312,26 @@ describe('functions with the rights of their owner', () => {
         ...triggers,
         ...restrictedFunctions,
         ...compilerFunctions,
+        ...workerFunctions,
       ].sort(),
     );
   });
 
-  it('give the API no right to store manifests', async () => {
+  it('give each service only its own', async () => {
     expect(
       await column(`
         SELECT oid::regprocedure::text AS value FROM pg_proc
         WHERE ${applicationSchema} AND prosecdef
           AND NOT has_function_privilege('lumora_api', oid, 'EXECUTE')
         ORDER BY 1`),
-    ).toEqual(compilerFunctions);
+    ).toEqual([...compilerFunctions, ...workerFunctions].sort());
+    expect(
+      await column(`
+        SELECT oid::regprocedure::text AS value FROM pg_proc
+        WHERE ${applicationSchema}
+          AND has_function_privilege('lumora_worker', oid, 'EXECUTE')
+        ORDER BY 1`),
+    ).toEqual(['app.requested_job_id()', ...workerFunctions].sort());
   });
 
   it('belong to lumora_functions, fix the search path and use no dynamic SQL', async () => {
@@ -312,20 +347,38 @@ describe('functions with the rights of their owner', () => {
 });
 
 describe('assertRuntimeRole', () => {
-  it('accepts only the runtime role', async () => {
-    for (const [url, valid] of [
-      [test.apiUrl, true],
-      [test.ownerUrl, false],
-      [test.adminUrl, false],
-    ] as const) {
-      const database = createDatabase({ url });
-      try {
-        const check = assertRuntimeRole(database);
-        if (valid) await expect(check).resolves.toBeUndefined();
-        else await expect(check).rejects.toThrow('lumora_api');
-      } finally {
-        await database.$disconnect();
+  it.each(['lumora_api', 'lumora_worker'] as const)(
+    'accepts only %s',
+    async (role) => {
+      for (const [url, member] of [
+        [test.apiUrl, 'lumora_api'],
+        [test.workerUrl, 'lumora_worker'],
+        [test.ownerUrl, null],
+        [test.adminUrl, null],
+      ] as const) {
+        const database = createDatabase({ url });
+        try {
+          const check = assertRuntimeRole(database, role);
+          if (member === role) await expect(check).resolves.toBeUndefined();
+          else await expect(check).rejects.toThrow(role);
+        } finally {
+          await database.$disconnect();
+        }
       }
+    },
+  );
+
+  it('refuses a login that is a member of both services', async () => {
+    const both = new URL(test.workerUrl);
+    await admin.query(`GRANT lumora_api TO ${both.username}`);
+    const database = createDatabase({ url: test.workerUrl });
+    try {
+      for (const role of ['lumora_api', 'lumora_worker'] as const) {
+        await expect(assertRuntimeRole(database, role)).rejects.toThrow(role);
+      }
+    } finally {
+      await database.$disconnect();
+      await admin.query(`REVOKE lumora_api FROM ${both.username}`);
     }
   });
 });
