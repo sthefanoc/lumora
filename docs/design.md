@@ -22,7 +22,9 @@ A venue is a physical location. A screen is a logical placement that survives ha
 
 ## Portrait template
 
-Use a 1080 × 1920 canvas with a 5% safe inset inside each region. Allocate 10% to venue, clock and weather, 45% to silent media, 25% to notices, 12% to headlines and 8% to quotes. Use contain scaling and a neutral background. Expand the notice region when feeds are absent. Preview landscape separately before enabling it.
+Use a 1080 × 1920 canvas with a 5% safe inset inside each region. Allocate 10% to venue, clock and weather, 45% to silent media, 25% to notices, 12% to headlines and 8% to quotes. Use contain scaling and a neutral background. Expand the notice region when feeds are absent: it takes the height of the headlines and quotes regions, each when it is empty. Content that does not fit its region continues on another page after 10 seconds, so venue name and weather take turns beside the clock. Preview landscape separately before enabling it.
+
+Screenshots of the template with synthetic data, from left to right normal content, a priority notice, the slate and text at its limits: [Portuguese](images/portrait-pt-BR.png), [English](images/portrait-en.png), [Spanish](images/portrait-es.png) and [French](images/portrait-fr.png).
 
 Use at least 40 px body text at native resolution, 4.5:1 contrast, static headlines and explicit direction words for price movements. Never encode urgency by color alone. Test legibility from the farthest standing position. Disable audio, flashing and external page embeds. Target WCAG 2.2 AA for keyboard navigation, labels and focus in the console.
 
