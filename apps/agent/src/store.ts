@@ -1,4 +1,11 @@
-import { closeSync, existsSync, fsyncSync, openSync, statSync } from 'node:fs';
+import {
+  closeSync,
+  existsSync,
+  fsyncSync,
+  openSync,
+  rmSync,
+  statSync,
+} from 'node:fs';
 import { dirname, join } from 'node:path';
 import { DatabaseSync, type StatementSync } from 'node:sqlite';
 import { pathToFileURL } from 'node:url';
@@ -8,8 +15,11 @@ import type { VerifiedManifest } from './manifest.ts';
 import { Rejection } from './rejection.ts';
 import { StorageError, storageCodeOf } from './storage-error.ts';
 
-/** Increase it with every schema change and migrate older files. */
-const VERSION = 1;
+/**
+ * Increase it with every schema change and migrate older files. Version 1 was
+ * never deployed, so it has no migration.
+ */
+const VERSION = 2;
 
 const SCHEMA = `
   CREATE TABLE manifest_set (
@@ -67,6 +77,25 @@ const SCHEMA = `
     last_ms INTEGER
   ) STRICT;
   INSERT INTO loss (id, count) VALUES (1, 0);
+
+  -- How the earlier run ended, with the last time it saved. It is pending until
+  -- trusted time shows how long nothing was saved.
+  CREATE TABLE run (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    is_stopped INTEGER NOT NULL,
+    is_pending INTEGER NOT NULL,
+    reason TEXT,
+    boot_id TEXT,
+    trusted_ms REAL,
+    monotonic_ms REAL
+  ) STRICT;
+  INSERT INTO run (id, is_stopped, is_pending) VALUES (1, 0, 0);
+
+  CREATE TABLE gap (
+    from_ms INTEGER,
+    to_ms INTEGER NOT NULL,
+    reason TEXT
+  ) STRICT;
 `;
 
 export type Slot = 'active' | 'previous';
@@ -129,16 +158,30 @@ export class Store {
    * generation would be forgotten.
    */
   markProvisioned(): void {
-    const marker = this.#marker;
-    if (existsSync(marker)) return;
-    for (const path of [marker, dirname(marker)]) {
-      const file = openSync(path, path === marker ? 'w' : 'r');
-      try {
-        fsyncSync(file);
-      } finally {
-        closeSync(file);
-      }
+    if (existsSync(this.#marker)) return;
+    writeMarker(this.#marker);
+  }
+
+  /**
+   * Whether the database held every playback event when the last write ended.
+   * This is a file because a full disk still allows its removal.
+   */
+  get isJournalCurrent(): boolean {
+    return existsSync(this.#journalMarker);
+  }
+
+  markJournalCurrent(isCurrent: boolean): void {
+    if (this.isJournalCurrent === isCurrent) return;
+    if (isCurrent) {
+      writeMarker(this.#journalMarker);
+    } else {
+      rmSync(this.#journalMarker);
+      flushPath(dirname(this.#journalMarker));
     }
+  }
+
+  get #journalMarker(): string {
+    return join(dirname(this.#path), 'journal-current');
   }
 
   get #marker(): string {
@@ -190,15 +233,23 @@ export class Store {
       }
       // In this order, because another process may be creating the database.
       const wasProvisioned = this.#wasProvisioned();
+      const hasMedia = existsSync(this.#media);
       const isNew = versionOf(database) === 0;
       if (isNew && wasProvisioned) {
         throw new StorageError('history-lost', 'The database is empty');
+      }
+      // An import accepts a generation before it creates the media directory.
+      if (!isNew && hasMedia && !hasAccepted(database)) {
+        throw new StorageError('history-lost', 'No generation was accepted');
       }
       if (mode !== 'read-only') {
         database.exec('PRAGMA journal_mode = WAL');
         database.exec('PRAGMA synchronous = FULL');
       }
-      if (isNew) createSchema(database);
+      if (isNew) {
+        this.markJournalCurrent(true);
+        createSchema(database);
+      }
       const version = versionOf(database);
       if (version !== VERSION) {
         throw new StorageError(
@@ -226,9 +277,11 @@ export class Store {
   }
 
   #wasProvisioned(): boolean {
-    return (
-      existsSync(this.#marker) || existsSync(join(dirname(this.#path), 'media'))
-    );
+    return existsSync(this.#marker) || existsSync(this.#media);
+  }
+
+  get #media(): string {
+    return join(dirname(this.#path), 'media');
   }
 
   get(sql: string, ...values: (string | number | null)[]) {
@@ -443,6 +496,9 @@ export const UNKNOWN_VENUE = { locale: 'pt-BR', timeZone: 'UTC' } as const;
 const versionOf = (database: DatabaseSync): number =>
   Number(database.prepare('PRAGMA user_version').get()?.user_version);
 
+const hasAccepted = (database: DatabaseSync): boolean =>
+  database.prepare('SELECT 1 FROM accepted LIMIT 1').get() !== undefined;
+
 function createSchema(database: DatabaseSync): void {
   database.exec('BEGIN IMMEDIATE');
   // Another process may have created it in the meantime.
@@ -451,6 +507,21 @@ function createSchema(database: DatabaseSync): void {
     database.exec(`PRAGMA user_version = ${VERSION}`);
   }
   database.exec('COMMIT');
+}
+
+function writeMarker(path: string): void {
+  closeSync(openSync(path, 'w'));
+  flushPath(path);
+  flushPath(dirname(path));
+}
+
+function flushPath(path: string): void {
+  const file = openSync(path, 'r');
+  try {
+    fsyncSync(file);
+  } finally {
+    closeSync(file);
+  }
 }
 
 const hasContent = (path: string): boolean =>

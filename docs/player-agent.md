@@ -68,8 +68,8 @@ Playback depends on reading the active set, not on writing. The log and the data
 | `storage-busy` | Another process holds the database | Keeps playing |
 | `storage-unavailable` | The disk is read-only or reports errors | Keeps playing |
 | `storage-damaged` | The file is not an intact database | Slate |
-| `storage-unsupported` | A newer release wrote the database | Slate |
-| `history-lost` | The database is empty or missing on a provisioned player | Slate |
+| `storage-unsupported` | Another release wrote the database, and this one cannot read it | Slate |
+| `history-lost` | The database of a provisioned player is missing or empty, or holds no accepted generation although media was imported | Slate |
 
 - **The first three** can pass. Outcomes, problems and the trusted time wait in memory and are written when the disk accepts them. If the agent cannot open the database at all when it starts, it shows the slate and tries again every second. On a full or read-only disk it can usually still read the stored set. An import can get `storage-busy` in that time.
 - **The last three** need support, because the highest accepted generation is lost or cannot be read. Remove the data directory and provision the player again. The agent never does this by itself.
@@ -94,7 +94,16 @@ The file `provisioned` in the data directory tells an empty database from a new 
 
 - Each play is one event with event ID, binding, revision, start, played time and outcome. It is stored when the play opens, so a crash leaves an interrupted play and not a gap.
 - Events stay until they are acknowledged, for at most seven days and 604,800 events. What is dropped is counted, with the time range it covers. A count above zero means that reporting is incomplete.
-- Outcomes that cannot be written wait in memory, at most 10,000. Beyond that the oldest count as lost. If the agent stops first, the waiting ones are lost: a normal stop logs `events-lost` with their number, but a crash or power cut cannot count them. The recorded storage failure shows that this was possible.
+- Outcomes that cannot be written wait in memory, at most 10,000. Beyond that the oldest count as lost. If the agent stops first, the waiting ones are lost: a normal stop logs `events-lost` with their number, but a crash or power cut cannot count them.
+- A **gap** is a time range in which plays may be missing. Each run compares its first trusted time with the last time that was saved. If more than 90 seconds lie between them, it records a gap, whatever happened: a crash, a power cut or a normal stop. The time is saved every minute after the journal, and at a normal stop. A disk that refuses writes also refuses the time, so a later run sees the silence.
+- A full disk can lose plays in less than 90 seconds. The agent removes the file `journal-current` at the first event that cannot be written, which a full disk allows, and creates it again when everything is saved. If it is missing at the start, there is a gap after any silence.
+- A gap is recorded and logged as `reporting-incomplete` as soon as the disk accepts writes and time is trusted. Reporting is complete only where there is neither a loss count nor a gap.
+- Each gap has a reason if one is known: `write-failed`, `stopped` or `no-saved-time`. The reason does not prove that nothing is missing. After `stopped`, a later run may have played without leaving a trace. `no-saved-time` is the time before the first run of a new player, so every player has one gap from the start.
+- In the same boot the monotonic clock measures the silence, so a corrected clock does not matter. After a reboot the range starts two minutes before the saved time, the error that clock trust accepts. The start is unknown (`null`) if the new time is not later than the saved one.
+- At most 100 gaps are kept. Beyond that the two oldest become one range that covers both.
+- Two limits remain:
+  - On a read-only or failing disk, which also refuses to remove the file, a loss is not noticed if the agent starts again within 90 seconds of the last saved time. The same is true on any disk if the agent is killed in the instant between the failed write and the removal.
+  - A clock that was ahead, was corrected while nothing could be saved, and was followed by a reboot shortens the visible silence by the correction. It also moves the start of the range if the correction was more than two minutes.
 - A `completed` outcome must report the full duration, and that time must have passed. Otherwise the agent answers 400 and records `interrupted`.
 - Media that failed is left out for one minute. Otherwise a playlist without a working file would fail many times a second.
 - The 35-day progress journal of [decision 0010](decisions/0010-availability-evidence-and-retention.md) belongs to task M3-02 and does not exist yet.

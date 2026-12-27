@@ -57,9 +57,10 @@ describe('breakLines', () => {
   });
 
   it('assumes a wide glyph for characters the font lacks', () => {
-    expect(measureText('🛗', style)).toBe(60);
-    expect(measureText('🇧🇷', style)).toBe(60);
-    expect(measureText('電梯', style)).toBe(120);
+    expect(measureText('🛗', style)).toBe(70);
+    expect(measureText('🇧🇷', style)).toBe(70);
+    expect(measureText('電梯', style)).toBe(140);
+    expect(measureText('⸻', style)).toBe(120);
   });
 });
 
@@ -69,7 +70,19 @@ it('removes invisible characters', () => {
   );
 });
 
+it('spells out ligatures that stand for whole words', () => {
+  expect(normalizeText('\uFDFD').split(' ')).toHaveLength(4);
+  expect(normalizeText('\uFDFA').split(' ')).toHaveLength(4);
+  expect(normalizeText('\uFB03')).toBe('ffi');
+});
+
 describe('noticeOverflows', () => {
+  it.each(['⸻', '\uFDFD', '𒐫'])('rejects many wide characters: %s', (wide) => {
+    expect(noticeOverflows({ title: 'Title', body: wide.repeat(100) })).toBe(
+      true,
+    );
+  });
+
   const limit = {
     title: 'Interrupção programada do fornecimento de água quente hoje',
     body: 'A manutenção preventiva da caldeira ocorrerá na quinta-feira, entre 9h e 17h. Durante esse período, não haverá água quente nos apartamentos dos blocos A, B e C. Em caso de dúvida, fale com a administração do condomínio pelo ramal 1234.',

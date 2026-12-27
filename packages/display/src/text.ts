@@ -15,10 +15,14 @@ export interface TextStyle {
 }
 
 /**
- * Assumed width of a character that the bundled font lacks, such as an emoji.
- * It is wider than the usual fallback glyph.
+ * Assumed widths of characters that the bundled font lacks. They come from
+ * system fonts, so these are upper limits. Some symbols and scripts have
+ * glyphs of up to three times the font size.
  */
-const UNKNOWN_WIDTH = 1500;
+const COMMON_WIDTH = 1750;
+const RARE_WIDTH = 3000;
+const startsCommon =
+  /^(?:[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Emoji_Presentation}\p{Regional_Indicator}\d#*]|.\uFE0F)/u;
 
 const widths = Object.fromEntries(
   Object.entries(fontWidths).map(([weight, groups]) => [
@@ -37,17 +41,13 @@ export function measureText(text: string, { weight, size }: TextStyle): number {
   const known = widths[weight];
   let total = 0;
   for (const { segment } of graphemes.segment(text)) {
-    let width = 0;
-    for (const character of segment) {
-      const own = known.get(character);
-      if (own === undefined) {
-        // One glyph for the whole cluster, for example a flag.
-        width = Math.max(width, UNKNOWN_WIDTH);
-      } else {
-        width += own;
-      }
+    const characters = [...segment].map((character) => known.get(character));
+    if (characters.includes(undefined)) {
+      // One glyph for the whole cluster, for example a flag.
+      total += startsCommon.test(segment) ? COMMON_WIDTH : RARE_WIDTH;
+    } else {
+      for (const width of characters) total += width!;
     }
-    total += width;
   }
   return (total * size) / 1000;
 }
@@ -57,6 +57,11 @@ export function normalizeText(text: string): string {
   return (
     text
       .normalize('NFC')
+      // Ligatures for whole words, far wider than any other character.
+      .replace(/\uFDFD/g, 'بسم الله الرحمن الرحيم')
+      .replace(/[\uFB00-\uFB06\uFDF0-\uFDFC]/g, (ligature) =>
+        ligature.normalize('NFKC'),
+      )
       .replace(/\r\n?|[\u2028\u2029]/g, '\n')
       // Zero-width characters and controls of the text direction.
       .replace(
