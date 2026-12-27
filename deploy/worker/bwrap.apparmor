@@ -1,0 +1,12 @@
+# Ubuntu 24.04 and later keep unprivileged programs from creating user
+# namespaces. This profile allows it for bubblewrap only. The restriction stays
+# in place for every other program.
+#
+#   sudo install -m 644 deploy/worker/bwrap.apparmor /etc/apparmor.d/lumora-bwrap
+#   sudo apparmor_parser --replace /etc/apparmor.d/lumora-bwrap
+
+abi <abi/4.0>,
+
+profile lumora-bwrap /usr/bin/bwrap flags=(unconfined) {
+  userns,
+}

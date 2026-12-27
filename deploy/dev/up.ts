@@ -27,9 +27,14 @@ await execute(
      IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'lumora_api_login') THEN
        CREATE ROLE lumora_api_login LOGIN PASSWORD 'lumora-development' IN ROLE lumora_api;
      END IF;
+     IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'lumora_worker_login') THEN
+       CREATE ROLE lumora_worker_login LOGIN PASSWORD 'lumora-development' IN ROLE lumora_worker;
+     END IF;
    END $$`,
 );
 
 await addOperator(ownerUrl, { issuer, subject: 'operator' });
 await withApi(seed);
-console.log('Ready. Run `pnpm dev:api` to start the API.');
+console.log(
+  'Ready. Run `pnpm dev:api` and `pnpm dev:worker` to start the services.',
+);
