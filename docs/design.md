@@ -5,8 +5,8 @@
 | Actor | Allowed scope |
 | --- | --- |
 | Platform operator | Provision organizations, manage device health and revoke credentials. Require a time-limited audited grant for tenant content access. |
-| Organization administrator | Invite members, assign venues, pair screens, approve campaigns and configure branding within one organization. |
-| Venue editor | Draft, preview, schedule and withdraw local notices on assigned screens. No advertising approval or membership changes. |
+| Organization administrator | Invite members, grant temporary operator access, assign venues, pair screens, approve campaigns and configure branding within one organization. |
+| Venue editor | Draft, preview, schedule and withdraw local notices on assigned screens. Notices need no approval. No campaign approval or membership changes. |
 | Advertiser (later) | Submit creatives and view aggregate results for owned campaigns only. |
 | Viewer | Read without login and optionally scan a QR code. |
 
@@ -28,7 +28,7 @@ Use at least 40 px body text at native resolution, 4.5:1 contrast, static headli
 
 ## Scheduling rules
 
-- Evaluate UTC intervals as [start, end). Outside operating hours show a neutral slate. Discard expired items immediately, including during playback.
+- Evaluate UTC intervals as [start, end). Outside operating hours show a neutral slate, even when a priority notice is eligible. Discard expired items immediately, including during playback.
 - A priority notice replaces the full layout within one second of local eligibility. Resolve overlap by newest publication, then ascending ID. Restore the normal loop after expiry. This channel cannot guarantee emergency delivery or replace mandated safety systems.
 - Rotate regular notices every 10 seconds in publication order. Use venue branding when empty. Rotate approved media by configured position then ID, 10 seconds per still and up to 30 seconds per clip. Skip failed decodes. Never show a browser error.
 - For paid inventory, reserve at least half the media time for venue content in each scheduled hour. Count actual clip duration. Reject bookings above capacity. Fill gaps with house media. Report interruptions separately and never charge for them.

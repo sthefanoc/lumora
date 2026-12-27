@@ -36,9 +36,9 @@ Separate staging and production identities, databases, buckets and keys. CI shou
 | Missing three one-minute heartbeats | Mark contact stale. For intermittent sites alert after the agreed maximum gap. Check router and last activation before dispatch. |
 | Heartbeats continue but frame progress stops | Restart renderer, isolate failing media and publish a corrected generation. |
 | Low storage or thermal throttling | Pause new downloads, inspect cache references and arrange ventilation or storage service. |
-| Lost device | Revoke binding, invalidate access, record offline exposure window and pair replacement with fresh keys. |
+| Lost device | Revoke binding, invalidate access, record offline exposure window and pair replacement with fresh keys. Its unsent playback events are lost and reporting is marked incomplete. |
 | Provider outage | Back off, hide expired widgets and retain local notices. |
-| Cloud outage | Preserve cached playback. Restore database and object versions, verify generation counters and reconcile event queues before reopening writes. |
+| Cloud outage | Preserve cached playback. Restore database and object versions with compilation paused, advance generation counters, repeat revocations, withdrawals and deletions from the lost window and reconcile event queues before reopening writes. See [decision 0003](decisions/0003-generations-renewal-and-restore.md). |
 
 Target 24-hour maximum data loss and four-hour service recovery for the pilot. Encrypt daily backups, enable object versioning and practice isolated restores quarterly. Record recovery times and discrepancies.
 
