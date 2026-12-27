@@ -1,5 +1,13 @@
 import pg from 'pg';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
 import {
   acceptInvitation,
   invitationToken,
@@ -581,9 +589,17 @@ describe('loss of the administrator role', () => {
   });
 
   it('leaves one administrator, however the organization ID is typed', async () => {
-    for (let round = 0; round < 8; round += 1) {
-      const { tenant, other, id } = await delegate(`case-${round}`);
-      const answers = await Promise.all([
+    const { tenant, other, id } = await delegate('spelling');
+    // Holding both rows lets each request pass its checks before either one
+    // can delete, unless the first request makes the second one wait.
+    await admin.query('BEGIN');
+    let answers;
+    try {
+      await admin.query(
+        'SELECT FROM memberships WHERE organization_id = $1 FOR UPDATE',
+        [tenant.id],
+      );
+      answers = Promise.all([
         tenant.administrator.request('DELETE', `/memberships/${id}`, {
           organization: tenant.id,
         }),
@@ -593,9 +609,26 @@ describe('loss of the administrator role', () => {
           { organization: tenant.id.toUpperCase() },
         ),
       ]);
-      expect(answers.map(({ status }) => status).sort()).toEqual([204, 404]);
+      await vi.waitFor(async () => {
+        const { rows } = await admin.query<{ waiting: number }>(
+          `SELECT count(DISTINCT l.pid)::int AS waiting
+           FROM pg_locks l JOIN pg_stat_activity a USING (pid)
+           WHERE NOT l.granted AND a.datname = current_database()`,
+        );
+        expect(rows[0]?.waiting).toBe(2);
+      });
+    } finally {
+      await admin.query('COMMIT');
     }
-  }, 30_000);
+    const statuses = (await answers).map(({ status }) => status);
+    const { rowCount } = await admin.query(
+      `SELECT FROM memberships WHERE organization_id = $1
+         AND role = 'administrator' AND user_id IS NOT NULL`,
+      [tenant.id],
+    );
+    expect(rowCount).toBe(1);
+    expect(statuses.sort()).toEqual([204, 404]);
+  });
 });
 
 describe('platform operator', () => {
