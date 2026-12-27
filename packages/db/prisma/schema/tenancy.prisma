@@ -141,12 +141,17 @@ model Screen {
   placement      String
   orientation    String
   lastContactAt  DateTime? @map("last_contact_at") @db.Timestamptz(3)
+  /// Highest manifest generation issued for this screen, whatever the device.
+  generation     BigInt    @default(0)
   version        Int       @default(1)
   createdAt      DateTime  @default(dbgenerated("statement_timestamp()")) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime  @default(dbgenerated("statement_timestamp()")) @map("updated_at") @db.Timestamptz(3)
 
-  venue  Venue               @relation(fields: [organizationId, venueId], references: [organizationId, id], onDelete: Restrict, onUpdate: Restrict)
-  groups ScreenGroupMember[]
+  venue         Venue               @relation(fields: [organizationId, venueId], references: [organizationId, id], onDelete: Restrict, onUpdate: Restrict)
+  groups        ScreenGroupMember[]
+  pairing       Pairing?
+  bindings      Binding[]
+  reportingGaps ReportingGap[]
 
   @@id([organizationId, id])
   @@unique([organizationId, venueId, id])
