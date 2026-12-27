@@ -735,6 +735,34 @@ describe('operator grant', () => {
     expect(await visible(settings, 'venues')).toEqual([]);
     await removeOperator(test.ownerUrl, temporary);
   });
+
+  it('does not wait for the return of a removed operator', async () => {
+    const temporary = person('returning-operator');
+    const id = await addOperator(test.ownerUrl, temporary);
+    await removeOperator(test.ownerUrl, temporary);
+    const grant = () =>
+      withOrganization(
+        database,
+        { identity: a.administrator, organizationId: a.id },
+        (transaction) => transaction.$executeRaw`
+          INSERT INTO access_grants
+            (organization_id, operator_id, granted_by, expires_at)
+          SELECT ${a.id}::uuid, ${id}::uuid, app.user_id(),
+            now() + interval '1 hour'`,
+      );
+    // An administrator cannot see that the operator is gone.
+    await grant();
+    const settings = as('grant', temporary, a.id);
+    expect(await visible(settings, 'venues')).toEqual([]);
+    await addOperator(test.ownerUrl, temporary);
+    expect(await visible(settings, 'venues')).toEqual([]);
+
+    // Adding an active operator again changes nothing.
+    await grant();
+    await addOperator(test.ownerUrl, temporary);
+    expect(await visible(settings, 'venues')).toHaveLength(2);
+    await removeOperator(test.ownerUrl, temporary);
+  });
 });
 
 describe('device', () => {

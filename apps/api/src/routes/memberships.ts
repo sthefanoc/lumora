@@ -11,10 +11,11 @@ import {
   Query,
   Req,
 } from '@nestjs/common';
-import { isLastAdministratorError, type Access, type Prisma } from '@lumora/db';
+import { isLastAdministratorError, type Prisma } from '@lumora/db';
 import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { Config } from '../config.ts';
+import { lockDelegation, lockMemberships } from '../delegation.ts';
 import { ApiError, invalidField } from '../errors.ts';
 import {
   afterCursor,
@@ -104,10 +105,7 @@ export class MembershipsController {
   ) {
     return this.#tenancy.organization(request, async (scope) => {
       scope.requireAdministrator();
-      // Otherwise a simultaneous demotion of the caller could miss this
-      // invitation, and a later promotion would make it valid again.
-      await lockMemberships(scope);
-      await confirmAdministrator(scope);
+      await lockDelegation(scope);
       const { transaction, organizationId } = scope;
       const { id: membershipId } = await transaction.membership.create({
         data: {
@@ -286,26 +284,6 @@ async function endDelegations(
       targetId: id,
     });
   }
-}
-
-/** Serializes changes, so each one sees the result of the one before. */
-async function lockMemberships({
-  transaction,
-  organizationId,
-}: TenantScope): Promise<void> {
-  await transaction.$executeRaw`
-    SELECT pg_advisory_xact_lock(
-      hashtextextended('memberships ' || ${organizationId}::uuid::text, 0))`;
-}
-
-/** The caller's role can have changed while the request waited for the lock. */
-async function confirmAdministrator({
-  transaction,
-}: TenantScope): Promise<void> {
-  const [row] = await transaction.$queryRaw<{ access: Access | null }[]>`
-    SELECT app.access() AS access`;
-  if (!row?.access) throw new ApiError('not_found');
-  if (row.access !== 'administrator') throw new ApiError('forbidden');
 }
 
 /** The database enforces the rule. This only translates its refusal. */

@@ -18,6 +18,7 @@ import {
   type RequestOptions,
   type Tenant,
 } from './testing.ts';
+import { TestDevice } from './devices/testing.ts';
 
 let service: TestService;
 /** Superuser connection that only moves time and inspects results. */
@@ -588,31 +589,35 @@ describe('loss of the administrator role', () => {
     );
   });
 
-  it('leaves no invitation that a later promotion could revive', async () => {
-    const { tenant, other, id, pending } = await delegate('revive');
-    const open = async () =>
-      (await tenant.administrator.expect('GET', '/memberships')).items.filter(
-        ({ status }) => status === 'invited',
-      );
-    let creating;
+  /**
+   * Sends a request of an administrator while their demotion is not committed.
+   * The demotion has already ended what they had delegated before.
+   */
+  async function duringDemotion<T>(
+    { tenant, id }: { tenant: Tenant; id: string },
+    act: () => Promise<T>,
+  ): Promise<T> {
+    let answer;
     await admin.query('BEGIN');
     try {
-      // A demotion that has withdrawn the open invitations, but not committed.
       await admin.query(
         `SELECT pg_advisory_xact_lock(
            hashtextextended('memberships ' || $1::uuid::text, 0))`,
         [tenant.id],
       );
-      await admin.query('DELETE FROM memberships WHERE id = $1', [pending.id]);
+      await admin.query('DELETE FROM memberships WHERE invited_by = $1', [id]);
+      await admin.query(
+        `UPDATE access_grants SET ended_at = now()
+         WHERE organization_id = $1 AND ended_at IS NULL`,
+        [tenant.id],
+      );
       await admin.query(
         `UPDATE memberships SET role = 'editor' WHERE id = $1`,
         [id],
       );
-      creating = other.request('POST', '/memberships', {
-        body: { name: 'late', role: 'administrator' },
-      });
+      answer = act();
       await Promise.race([
-        creating,
+        answer,
         vi.waitFor(async () => {
           const { rows } = await admin.query<{ waiting: number }>(
             `SELECT count(DISTINCT l.pid)::int AS waiting
@@ -625,14 +630,113 @@ describe('loss of the administrator role', () => {
     } finally {
       await admin.query('COMMIT');
     }
-    expect(await creating).toMatchObject({
-      status: 403,
-      body: { code: 'forbidden' },
-    });
-    await tenant.administrator.expect('PATCH', `/memberships/${id}`, {
+    return answer;
+  }
+
+  const forbidden = { status: 403, body: { code: 'forbidden' } };
+  const promote = (tenant: Tenant, id: string) =>
+    tenant.administrator.expect('PATCH', `/memberships/${id}`, {
       body: { role: 'administrator' },
     });
-    expect(await open()).toEqual([]);
+
+  it('leaves no invitation that a later promotion could revive', async () => {
+    const context = await delegate('revive');
+    const { tenant, other, id } = context;
+    const answer = await duringDemotion(context, () =>
+      other.request('POST', '/memberships', {
+        body: { name: 'late', role: 'administrator' },
+      }),
+    );
+    await promote(tenant, id);
+    const { items } = await tenant.administrator.expect('GET', '/memberships');
+    expect(items.filter(({ status }) => status === 'invited')).toEqual([]);
+    expect(answer).toMatchObject(forbidden);
+  });
+
+  it('leaves no operator grant that a later promotion could revive', async () => {
+    const context = await delegate('revive-grant');
+    const { tenant, other, id } = context;
+    const answer = await duringDemotion(context, () =>
+      other.request('POST', '/access-grants', {
+        body: { operatorId, expiresAt: inHours(1) },
+      }),
+    );
+    const read = () =>
+      operator.request('GET', '/venues', { organization: tenant.id });
+    expect(await read()).toMatchObject(notFound);
+    await promote(tenant, id);
+    expect(await read()).toMatchObject(notFound);
+    expect(answer).toMatchObject(forbidden);
+  });
+
+  it('lets nobody promote a member during their own demotion', async () => {
+    const context = await delegate('promote');
+    const { tenant, other, id } = context;
+    // Also not themselves, which would undo the demotion.
+    expect(
+      await duringDemotion(context, () =>
+        other.request('PATCH', `/memberships/${id}`, {
+          body: { role: 'administrator' },
+        }),
+      ),
+    ).toMatchObject(notFound);
+    const { items } = await tenant.administrator.expect('GET', '/memberships');
+    expect(items.find((member) => member.id === id)).toMatchObject({
+      role: 'editor',
+    });
+  });
+
+  it('gives a demoted administrator no device', async () => {
+    const context = await delegate('device');
+    const { tenant, other, id } = context;
+    const [screenId] = tenant.screens;
+    const organization = tenant.id;
+    // The code outlives the demotion like any earlier one. It only allows a
+    // claim, and an administrator still has to confirm the device.
+    const answer = await duringDemotion(context, () =>
+      other.request('POST', `/screens/${screenId}/pairings`),
+    );
+    expect(answer.status).toBe(201);
+    const device = new TestDevice(service);
+    const { code } = answer.body as unknown as { code: string };
+    expect((await device.claim(code)).status).toBe(201);
+    const confirmation = (client: Client) =>
+      client.request('POST', `/bindings/${device.bindingId}/confirm`, {
+        body: { fingerprint: device.fingerprint },
+        organization,
+      });
+    expect((await confirmation(other)).status).toBe(404);
+    expect((await device.authenticate()).status).toBe(403);
+
+    // A confirmation that passed its checks before the demotion, but waits.
+    await promote(tenant, id);
+    await admin.query('BEGIN');
+    let waiting;
+    try {
+      await admin.query(
+        `SELECT pg_advisory_xact_lock(
+           hashtextextended('bindings ' || $1, 0))`,
+        [screenId],
+      );
+      waiting = confirmation(other);
+      await vi.waitFor(async () => {
+        const { rows } = await admin.query<{ waiting: number }>(
+          `SELECT count(DISTINCT l.pid)::int AS waiting
+           FROM pg_locks l JOIN pg_stat_activity a USING (pid)
+           WHERE NOT l.granted AND a.datname = current_database()`,
+        );
+        expect(rows[0]?.waiting).toBe(1);
+      });
+      await admin.query(
+        `UPDATE memberships SET role = 'editor' WHERE id = $1`,
+        [id],
+      );
+    } finally {
+      await admin.query('COMMIT');
+    }
+    expect((await waiting).status).toBe(409);
+    expect((await device.authenticate()).status).toBe(403);
+    expect((await confirmation(tenant.administrator)).status).toBe(200);
   });
 
   it('leaves one administrator, however the organization ID is typed', async () => {

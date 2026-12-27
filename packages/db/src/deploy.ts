@@ -28,7 +28,10 @@ export async function execute(url: string, sql: string): Promise<void> {
   await connect(url, (client) => client.query(sql));
 }
 
-/** Adds an operator, or restores a removed one with the same ID. */
+/**
+ * Adds an operator, or restores a removed one with the same ID. Grants that an
+ * administrator gave in between end, because nobody expects them to start now.
+ */
 export function addOperator(url: string, identity: Identity): Promise<string> {
   return changeOperator(url, 'operator.added', {
     text: `INSERT INTO public.platform_operators (issuer, subject) VALUES ($1, $2)
@@ -96,6 +99,15 @@ function changeOperator(
 ): Promise<string> {
   return connect(url, async (client) => {
     await client.query('BEGIN');
+    if (action === 'operator.added') {
+      await client.query(
+        `UPDATE public.access_grants SET ended_at = now()
+         WHERE ended_at IS NULL AND operator_id IN (
+           SELECT id FROM public.platform_operators
+           WHERE issuer = $1 AND subject = $2 AND removed_at IS NOT NULL)`,
+        query.values,
+      );
+    }
     const { rows } = await client.query<{ id: string }>(query);
     const id = rows[0]?.id;
     if (!id) throw new Error('No such operator');

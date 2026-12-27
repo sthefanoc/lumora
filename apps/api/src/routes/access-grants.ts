@@ -13,6 +13,7 @@ import {
 import { Prisma } from '@lumora/db';
 import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
+import { lockDelegation } from '../delegation.ts';
 import { ApiError, invalidField } from '../errors.ts';
 import {
   afterCursor,
@@ -82,6 +83,7 @@ export class AccessGrantsController {
       if (duration > MAX_DURATION_MS) {
         throw invalidField('expiresAt', 'exceeds_24_hours');
       }
+      await lockDelegation(scope);
       const grant = await scope.transaction.accessGrant
         .create({
           data: {

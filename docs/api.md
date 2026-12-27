@@ -107,7 +107,7 @@ pnpm --filter @lumora/db advance-generations <screen ID>
 pnpm --filter @lumora/db advance-generations --all
 ```
 
-Removing an operator also ends their open grants.
+Removing an operator also ends their open grants. Restoring one ends grants that were created in between.
 
 `advance-generations` adds 1,000,000 to the counter of one screen or of all screens, as [decision 0003](decisions/0003-generations-renewal-and-restore.md) requires after a restore. Pause compilation first. Add the printed line to the log.
 
