@@ -1,6 +1,6 @@
 # Player agent
 
-`apps/agent` runs on each player. It stores signed schedules and their media, decides what the screen shows and serves the [renderer](player-loopback.md) on the same device. It needs no network. Task M2-05 adds pairing, polling and uploads.
+`apps/agent` runs on each player. It stores signed schedules and their media, decides what the screen shows and serves the [renderer](player-loopback.md) on the same device. Playback needs no network. With a configured service, the agent synchronizes independently of playback.
 
 ## Commands
 
@@ -26,6 +26,7 @@ Both commands run the TypeScript source directly and write one JSON object per l
   "dataDirectory": "/var/lib/lumora",
   "rendererDirectory": "/opt/lumora/renderer",
   "port": 8080,
+  "softwareVersion": "1.0.0",
   "bindingId": "ba1f68be-516c-4b9f-9de5-e6e52cc646e2",
   "buildTime": "2027-03-01T00:00:00Z",
   "manifestKeys": [
@@ -43,6 +44,27 @@ Both commands run the TypeScript source directly and write one JSON object per l
 - The renderer directory is served to the page. It must not contain, or be inside, the data directory, and it must not contain the configuration.
 - `buildTime` and `manifestKeys` belong to the software release. The key above is an example. The key of the contract fixtures is for tests only.
 - The address is always `127.0.0.1`. Clocks, disk and schedule cannot be configured. Tests replace them in code, and a test checks that production code never imports test code or reads environment variables.
+
+## Connected mode
+
+Replace `bindingId` with `service` for a connected installation. The service URL is an HTTPS origin without a trailing slash or path. Only loopback development may use HTTP. The audience must match the API. The release supplies `softwareVersion` and the pinned public keys.
+
+```json
+{
+  "service": { "url": "https://api.example.org", "audience": "lumora" }
+}
+```
+
+Start the agent with the configuration above. A device without a pairing serves only the neutral slate. In a private terminal as the agent user, run `pnpm --filter @lumora/agent agent pair --config /etc/lumora/agent.json --code "$CODE"` using a fresh 10-minute code. The local machine must be trusted because command arguments are visible to other processes. Compare all eight fingerprint groups on the device and in the [binding list](device-api.md#pairing) before the administrator confirms it. The command `identity --config /etc/lumora/agent.json` reprints the fingerprint without revealing the key. Never clone the data directory into an image.
+
+- `claimed` means the agent is waiting for confirmation. After one hour claim another code. The first successful token exchange records `current`. Tokens stay in memory.
+- Polling uses an ETag every 25–35 seconds. Failures back off with jitter up to five minutes. A new default route wakes the loops within one second. A service outage that leaves the route intact recovers on the next retry.
+- A partial download stays under `downloads/`. Every new contact requests a fresh URL. A strong ETag allows a Range request with If-Range. The player discards an inconsistent partial response and accepts a complete replacement only after verification. No bearer token goes to storage.
+- A heartbeat every minute reports the active, staged and highest accepted generations and outstanding gaps. A player selection also requests a heartbeat. Only an activation reported by the device confirms the generation. The API can report missing evidence after a crash even when the number of lost events is unknown.
+- The agent uploads the oldest events first, up to 100 per request. It retries missing acknowledgments and counts rejected events as lost. A temporary authentication failure keeps playback intact. A signed challenge refused with `binding_revoked` switches to the slate and removes media, schedules, queued events and the identity. An interrupted wipe resumes at startup.
+- A disconnected player cannot receive a withdrawal or revocation. It may continue to display content until its local end, the end of the lease (up to 96 hours), or reconnection, whichever stops playback first. Revoke a lost device immediately and record the exposure window. For replacement, check the last contact and wait for zero queued events if possible. Unsent events on a revoked device are lost.
+
+Run `pnpm exec vitest run apps/agent/src/sync` to reproduce **T06**. A simulated API returns signed schedules to the real synchronization loops. An HTTP fault proxy limits each contact to 5 MB of a synthetic 20 MB object. The test checks the resume offsets, the cached generation during each interruption, one activation and playback after restart. It separately rejects replay, a foreign binding, an invalid signature and a changed object version. This measures software behavior only.
 
 ## Activation
 

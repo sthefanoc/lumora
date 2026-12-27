@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { z } from 'zod';
 import {
   downloadAnswerSchema,
   eventBatchAnswerSchema,
@@ -35,6 +36,7 @@ import type { Identity } from './identity.ts';
 import { Loop } from './loop.ts';
 import { watchNetwork } from './network.ts';
 
+const receipt = z.object({ id: z.uuid(), serverTime: z.iso.datetime() });
 const POLL_MS = 30_000;
 const POLL_JITTER_MS = 5_000;
 const HEARTBEAT_MS = 60_000;
@@ -63,6 +65,7 @@ export interface SyncOptions {
   onRevoked: () => void;
   log: Log;
   fetch?: Fetch;
+  watch?: typeof watchNetwork;
 }
 
 /**
@@ -101,7 +104,7 @@ export class Sync {
       this.#run('download', (signal) => this.#download(playback, signal));
       this.#run('events', (signal) => this.#sendEvents(playback, signal));
     }
-    this.#stopWatching = watchNetwork(() => {
+    this.#stopWatching = (options.watch ?? watchNetwork)(() => {
       options.log('network-returned');
       this.#client.reset();
       for (const loop of this.#loops.values()) loop.restart();
@@ -309,7 +312,11 @@ export class Sync {
     const { playback } = this.#options;
     const gaps = playback?.journal.gaps() ?? [];
     const body = await this.#describe(gaps);
-    await this.#client.request('POST', '/device/heartbeat', { body, signal });
+    const answer = await this.#client.request('POST', '/device/heartbeat', {
+      body,
+      signal,
+    });
+    answer.json(receipt);
     playback?.journal.acknowledgeGaps(gaps);
     return HEARTBEAT_MS;
   }

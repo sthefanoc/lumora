@@ -45,11 +45,17 @@ To update an input, change its version, URL and checksum together, compare the c
    { "bindingId": "ba1f68be-516c-4b9f-9de5-e6e52cc646e2", "rotation": 90 }
    ```
 
+   For a managed screen replace the fixed binding above with this device configuration, using the real service origin and audience:
+
+   ```json
+   { "service": { "url": "https://api.example.org", "audience": "lumora" }, "rotation": 90 }
+   ```
+
    `rotation` is 90 or 270, depending on the side to which the monitor is turned. It is the only choice about the screen. An invalid file changes nothing and is logged as `not-provisioned`.
 
 4. For access, add the files `ssh` (empty) and `userconf.txt` (`name:password-hash` from `openssl passwd -6`) to the boot partition, as Raspberry Pi documents. Without them nobody can log in, because the image has no default password. Choose a new password for each device. Do this in the lab only: a venue network must not reach the device.
 5. Start the device with a network that offers time. The neutral slate appears in four languages. Wait 15 minutes, so that the kernel copies the network time to the RTC. Then run `sudo lumora-health`. It must print `no faults`.
-6. Copy a schedule to the device and activate it. This first import provisions the player:
+6. For a managed screen run `sudo lumora-pair "$CODE"` on the trusted device with a fresh code from the administrator. Follow the [fingerprint and confirmation procedure](player-agent.md#connected-mode). Check `sudo lumora-pair` for the current binding and verify the first activation. For a standalone screen copy a schedule to the device and activate it. This first import provisions the player:
 
    ```sh
    sudo lumora-import /boot/firmware/lumora/schedule
@@ -61,7 +67,7 @@ To update an input, change its version, URL and checksum together, compare the c
 
 A wired network needs no setup. For Wi-Fi use `sudo nmcli device wifi connect <name> --ask`.
 
-To give a device a new binding, or after lab schedules, stop `lumora-agent`, delete the content of `/var/lib/lumora` and start again at step 3. **This also deletes playback records that were not sent, and nothing can restore them.** Until the player sends records, which is task M2-05, that means all of them. For a device from a venue, first copy the directory to controlled storage. Lab schedules have very high generations, so the player would refuse real ones.
+To give a device a new binding, or after lab schedules, stop `lumora-agent`, delete the content of `/var/lib/lumora` and start again at step 3. **This also deletes playback records that were not sent, and nothing can restore them.** Before replacing a managed screen, wait for zero queued events and revoke its old binding. Allow the connected agent to remove its data automatically. For a device from a venue, first copy the directory to controlled storage. Lab schedules have very high generations, so the player would refuse real ones.
 
 ## Log in without a network
 

@@ -290,6 +290,11 @@ export async function startAgent(
     const watch = setInterval(() => {
       if (!isAccepted && !isCurrent(identity)) end();
     }, RETRY_MS);
+    const stop = session.stop.bind(session);
+    session.stop = () => {
+      clearInterval(watch);
+      stop();
+    };
     session.sync = new Sync({
       service,
       identity,

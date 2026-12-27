@@ -21,7 +21,7 @@ It takes about ten minutes and is not part of `pnpm check`. `-g pt-BR` after the
 
 **Real parts** — Agent, SQLite database, media cache, supervisor with its production limits, built renderer and Chromium.
 
-**Simulated parts** — The clocks, which can skip hours, and the free disk space. A boot is a new start of the processes with a new boot ID, and a power cut is SIGKILL. The agent has no network functions yet, so every run is offline. Chromium runs without a display, compositor or video hardware.
+**Simulated parts** — The clocks, which can skip hours, and the free disk space. A boot is a new start of the processes with a new boot ID, and a power cut is SIGKILL. The kit uses a fixed binding without a service, so every run is offline. Chromium runs without a display, compositor or video hardware.
 
 ## Runs on the Raspberry Pi
 

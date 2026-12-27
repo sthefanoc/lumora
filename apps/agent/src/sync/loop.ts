@@ -20,6 +20,7 @@ export class Loop {
   readonly #options: LoopOptions;
   #failures = 0;
   #isStopped = false;
+  #retryAt = 0;
   #isDue = false;
   #round = new AbortController();
   #endSleep: () => void = () => {};
@@ -65,6 +66,12 @@ export class Loop {
     // The caller first finishes its own construction.
     await Promise.resolve();
     while (!this.#isStopped) {
+      // A wake-up can end local backoff, never a server rate limit.
+      const remaining = this.#retryAt - performance.now();
+      if (remaining > 0) {
+        await this.#sleep(Math.ceil(remaining));
+        continue;
+      }
       this.#isDue = false;
       const round = (this.#round = new AbortController());
       let delayMs: number;
@@ -76,6 +83,9 @@ export class Loop {
         if (error instanceof RevokedError) {
           this.#options.onRevoked();
           return;
+        }
+        if (error instanceof ServiceError && error.retryAfterMs > 0) {
+          this.#retryAt = performance.now() + error.retryAfterMs;
         }
         if (round.signal.aborted) continue;
         delayMs = this.#delayAfter(error);
