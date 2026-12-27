@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
   chmodSync,
@@ -275,7 +275,11 @@ function collectFiles(
   // Only the files of a package. Its scripts would have to run on the device
   // and only register the browser as the default of the desktop.
   for (const path of packages) run('dpkg-deb', ['--extract', path, root]);
-  rmSync(join(root, 'etc/chromium.d'), { recursive: true, force: true });
+  // Flags for desktops, and a preference among fonts whose link out of the
+  // directory not every version of tar extracts. The image works without both.
+  for (const unused of ['etc/chromium.d', 'etc/fonts']) {
+    rmSync(join(root, unused), { recursive: true, force: true });
+  }
 
   const files = join(here, 'files');
   for (const entry of readdirSync(files, {
@@ -316,6 +320,7 @@ function collectFiles(
   );
 
   const system = join(root, 'etc/systemd/system');
+  mkdirSync(system, { recursive: true });
   for (const unit of maskedUnits) symlinkSync('/dev/null', join(system, unit));
   for (const [unit, target] of Object.entries(enabledUnits)) {
     const directory = join(system, `${target}.wants`);
@@ -342,7 +347,6 @@ function normalizeModes(root: string): void {
 }
 
 async function decompress(archive: string, target: string): Promise<void> {
-  const { spawn } = await import('node:child_process');
   const xz = spawn('xz', ['--decompress', '--stdout', '--threads=0', archive], {
     stdio: ['ignore', 'pipe', 'inherit'],
   });
@@ -402,8 +406,9 @@ function verify(filesystem: Ext4Image): void {
     'configuration or data of a player exists',
   );
   reject(
-    filesystem.list('/root').includes('.ssh') ||
-      filesystem.list('/home/pi').includes('.ssh'),
+    ['/root/.ssh', '/home/pi/.ssh'].some(
+      (path) => filesystem.list(path).length > 0,
+    ),
     'an authorized key may exist',
   );
   for (const line of filesystem.read('/etc/shadow').trim().split('\n')) {

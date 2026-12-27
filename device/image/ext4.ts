@@ -14,11 +14,13 @@ import { posix } from 'node:path';
  */
 export class Ext4Image {
   readonly #path: string;
+  readonly #epoch: number;
   readonly #env: NodeJS.ProcessEnv;
 
   /** @param epoch Every time that the tools write, in seconds. */
   constructor(path: string, epoch: number) {
     this.#path = path;
+    this.#epoch = epoch;
     this.#env = {
       ...process.env,
       LC_ALL: 'C',
@@ -48,6 +50,8 @@ export class Ext4Image {
     } catch (error) {
       if ((error as { status?: number }).status !== 1) throw error;
     }
+    // The only time that e2fsck takes from the clock of the host.
+    this.#script([`set_super_value lastcheck ${this.#epoch}`], true);
     this.run('resize2fs', []);
   }
 
