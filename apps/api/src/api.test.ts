@@ -588,6 +588,53 @@ describe('loss of the administrator role', () => {
     );
   });
 
+  it('leaves no invitation that a later promotion could revive', async () => {
+    const { tenant, other, id, pending } = await delegate('revive');
+    const open = async () =>
+      (await tenant.administrator.expect('GET', '/memberships')).items.filter(
+        ({ status }) => status === 'invited',
+      );
+    let creating;
+    await admin.query('BEGIN');
+    try {
+      // A demotion that has withdrawn the open invitations, but not committed.
+      await admin.query(
+        `SELECT pg_advisory_xact_lock(
+           hashtextextended('memberships ' || $1::uuid::text, 0))`,
+        [tenant.id],
+      );
+      await admin.query('DELETE FROM memberships WHERE id = $1', [pending.id]);
+      await admin.query(
+        `UPDATE memberships SET role = 'editor' WHERE id = $1`,
+        [id],
+      );
+      creating = other.request('POST', '/memberships', {
+        body: { name: 'late', role: 'administrator' },
+      });
+      await Promise.race([
+        creating,
+        vi.waitFor(async () => {
+          const { rows } = await admin.query<{ waiting: number }>(
+            `SELECT count(DISTINCT l.pid)::int AS waiting
+             FROM pg_locks l JOIN pg_stat_activity a USING (pid)
+             WHERE NOT l.granted AND a.datname = current_database()`,
+          );
+          expect(rows[0]?.waiting).toBe(1);
+        }),
+      ]);
+    } finally {
+      await admin.query('COMMIT');
+    }
+    expect(await creating).toMatchObject({
+      status: 403,
+      body: { code: 'forbidden' },
+    });
+    await tenant.administrator.expect('PATCH', `/memberships/${id}`, {
+      body: { role: 'administrator' },
+    });
+    expect(await open()).toEqual([]);
+  });
+
   it('leaves one administrator, however the organization ID is typed', async () => {
     const { tenant, other, id } = await delegate('spelling');
     // Holding both rows lets each request pass its checks before either one

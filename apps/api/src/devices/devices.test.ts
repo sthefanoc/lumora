@@ -856,6 +856,23 @@ describe('revocation', () => {
     expect(Date.now() - gap!.ends_at.getTime()).toBeLessThan(10_000);
   });
 
+  it('ignores the time of an event that was already stored', async () => {
+    const { screenId, device, client } = await pair();
+    await confirmEarlier(device);
+    const startedAt = new Date(Date.now() - 3_600_000);
+    const event = playbackEvent(device.bindingId, {
+      startedAt: startedAt.toISOString(),
+    });
+    const repeated = { ...event, startedAt: new Date().toISOString() };
+    for (const events of [[event, repeated], [repeated]]) {
+      expect(
+        await client.expect('POST', '/device/events', { body: { events } }),
+      ).toEqual({ acknowledged: [event.id], errors: [] });
+    }
+    await revoke(a.administrator, device.bindingId);
+    expect(await gaps(screenId)).toMatchObject([{ starts_at: startedAt }]);
+  });
+
   it('counts from the confirmation without an event, and not at all if pending', async () => {
     const { screenId, device } = await pair();
     const { rows } = await admin.query<{ confirmed_at: Date }>(

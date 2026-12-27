@@ -93,6 +93,7 @@ The field codes are `required`, `invalid_value`, `too_short`, `too_long`, `unkno
 
 - Row policies are forced, so they also apply to the schema owner. Use the same owner for every migration, because its few policies name it.
 - `pg_dump` stops when row policies would hide rows. A logical backup therefore needs a separate role with `BYPASSRLS` that no application uses, or a physical backup.
+- Every login role needs the default isolation level `READ COMMITTED`. Under a stricter one the database refuses to remove or demote an administrator, because two of them could remove each other.
 - The runtime role states who the caller is, and the database derives the access from that. Row policies therefore limit a faulty query or a forged organization ID, but not an attacker who controls the API process.
 
 Run these commands as the schema owner, with its URL in `MIGRATION_DATABASE_URL`:

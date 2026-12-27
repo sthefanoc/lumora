@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import pg from 'pg';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createDatabase } from './client.ts';
 import {
   withIdentity,
@@ -742,13 +742,14 @@ describe('device', () => {
       screen_id, binding_id, id, revision_id, started_at, played_ms, outcome)
     VALUES ($1, $2, $3, $4, gen_random_uuid(), gen_random_uuid(), now(), 0, 'completed')`;
 
-  it('sees its own binding, screen, manifests and heartbeats only', async () => {
+  it('sees its own binding, screen, manifests, heartbeats and events only', async () => {
     const [device] = a.devices;
     const keys: Record<string, [string, string]> = {
       bindings: ['id', device.bindingId],
       screens: ['id', a.screens[0]],
       manifests: ['binding_id', device.bindingId],
       heartbeats: ['binding_id', device.bindingId],
+      playback_events: ['binding_id', device.bindingId],
     };
     for (const table of tenantTables) {
       const [key, value] = keys[table] ?? [];
@@ -1059,6 +1060,27 @@ describe('audit history', () => {
   });
 });
 
+/** A tenant with two administrators. */
+async function twoAdministrators(name: string) {
+  const tenant = await seedTenant(name);
+  const other = person(`${name}-other`);
+  const otherId = await invite(
+    tenant.administrator,
+    tenant.id,
+    'administrator',
+    `${name}-other`,
+  );
+  await signIn(other, (transaction) =>
+    acceptInvitation(transaction, hash(`${name}-other`)),
+  );
+  const { rows } = await admin.query<{ id: string }>(
+    `SELECT m.id FROM memberships m JOIN users u ON u.id = m.user_id
+     WHERE m.organization_id = $1 AND u.subject = $2`,
+    [tenant.id, tenant.administrator.subject],
+  );
+  return { tenant, other, otherId, firstId: rows[0]!.id };
+}
+
 describe('accept_invitation', () => {
   const accept = 'SELECT * FROM app.accept_invitation($1)';
 
@@ -1091,6 +1113,46 @@ describe('accept_invitation', () => {
       'invalid',
     ]);
   });
+
+  it.each(['invited member', 'inviter'])(
+    'does not deadlock with the removal of the %s',
+    async (removed) => {
+      const token = `deadlock-${removed}`;
+      const { tenant, other, otherId } = await twoAdministrators(token);
+      const id = await invite(other, tenant.id, 'editor', token);
+      await admin.query('BEGIN');
+      let accepting;
+      try {
+        // The locks of a removal, in its order.
+        await admin.query(
+          `SELECT pg_advisory_xact_lock(
+             hashtextextended('memberships ' || $1::uuid::text, 0))`,
+          [tenant.id],
+        );
+        await admin.query('SELECT FROM memberships WHERE id = $1 FOR UPDATE', [
+          id,
+        ]);
+        accepting = signIn(b.editor, (transaction) =>
+          acceptInvitation(transaction, hash(token)),
+        ).catch((error: unknown) => error);
+        await vi.waitFor(async () => {
+          const { rows } = await admin.query<{ waiting: number }>(
+            `SELECT count(DISTINCT l.pid)::int AS waiting
+             FROM pg_locks l JOIN pg_stat_activity s USING (pid)
+             WHERE NOT l.granted AND s.datname = current_database()`,
+          );
+          expect(rows[0]?.waiting).toBe(1);
+        });
+        await admin.query('DELETE FROM memberships WHERE id = $1', [
+          removed === 'inviter' ? otherId : id,
+        ]);
+        await admin.query('COMMIT');
+      } finally {
+        await admin.query('ROLLBACK');
+      }
+      expect(await accepting).toMatchObject({ outcome: 'invalid' });
+    },
+  );
 
   it('refuses an expired or unknown token', async () => {
     const id = await invite(a.administrator, a.id, 'editor', 'expired');
@@ -1136,27 +1198,6 @@ describe('accept_invitation', () => {
 
 describe('last administrator', () => {
   const remove = 'DELETE FROM memberships WHERE id = $1';
-
-  /** A tenant with two administrators, and connections as each of them. */
-  async function twoAdministrators(name: string) {
-    const tenant = await seedTenant(name);
-    const other = person(`${name}-other`);
-    const otherId = await invite(
-      tenant.administrator,
-      tenant.id,
-      'administrator',
-      `${name}-other`,
-    );
-    await signIn(other, (transaction) =>
-      acceptInvitation(transaction, hash(`${name}-other`)),
-    );
-    const { rows } = await admin.query<{ id: string }>(
-      `SELECT m.id FROM memberships m JOIN users u ON u.id = m.user_id
-       WHERE m.organization_id = $1 AND u.subject = $2`,
-      [tenant.id, tenant.administrator.subject],
-    );
-    return { tenant, other, otherId, firstId: rows[0]!.id };
-  }
 
   it('cannot be removed or demoted, whatever the application checks', async () => {
     const tenant = await seedTenant('single');
@@ -1221,6 +1262,32 @@ describe('last administrator', () => {
     );
     expect(rows).toEqual([{ id: firstId }]);
   });
+
+  it.each(['REPEATABLE READ', 'SERIALIZABLE'])(
+    'cannot change under %s, which would hide other changes',
+    async (level) => {
+      const { tenant, otherId } = await twoAdministrators(`level-${level}`);
+      const settings = as('member', tenant.administrator, tenant.id);
+      await runtime.query(
+        `SET SESSION CHARACTERISTICS AS TRANSACTION ISOLATION LEVEL ${level}`,
+      );
+      try {
+        for (const sql of [
+          remove,
+          `UPDATE memberships SET role = 'editor' WHERE id = $1`,
+        ]) {
+          await expect(query(settings, sql, [otherId])).rejects.toThrow(
+            'READ COMMITTED',
+          );
+        }
+      } finally {
+        await runtime.query(
+          'SET SESSION CHARACTERISTICS AS TRANSACTION ISOLATION LEVEL READ COMMITTED',
+        );
+      }
+      expect((await query(settings, remove, [otherId])).count).toBe(1);
+    },
+  );
 
   it.each([
     ['removed', remove],

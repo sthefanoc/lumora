@@ -86,7 +86,10 @@ export const tables: Readonly<
   },
   playback_events: {
     scope: 'venue',
-    exceptions: { device_insert: 'A device reports its own playback' },
+    exceptions: {
+      device_insert: 'A device reports its own playback',
+      device_select: 'A device learns which events were stored',
+    },
   },
   reporting_gaps: { scope: 'venue' },
   screen_group_members: { scope: 'venue' },

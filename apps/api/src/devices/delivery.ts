@@ -199,7 +199,7 @@ export class DeviceController {
           ...checkStart(event.startedAt, period),
         }));
         // The first report of a play is final. A repeated one changes nothing.
-        await transaction.playbackEvent.createMany({
+        const stored = await transaction.playbackEvent.createManyAndReturn({
           data: plays.map((event) => ({
             ...event,
             organizationId,
@@ -207,10 +207,11 @@ export class DeviceController {
             screenId,
           })),
           skipDuplicates: true,
+          select: { startedAt: true, reportedStartedAt: true },
         });
         // Older events may still wait on the device, so an impossible time does
         // not count as delivered. Neither does one that is ahead by drift.
-        const delivered = plays.flatMap(({ startedAt, reportedStartedAt }) =>
+        const delivered = stored.flatMap(({ startedAt, reportedStartedAt }) =>
           reportedStartedAt
             ? []
             : startedAt > period.now
