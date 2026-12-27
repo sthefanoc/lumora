@@ -33,7 +33,12 @@ export const tables: Readonly<
     scope: 'organization',
     exceptions: { identity_select: 'Operators see grants given to them' },
   },
-  assets: { scope: 'organization' },
+  assets: {
+    scope: 'organization',
+    exceptions: {
+      published_select: 'Editors see media and logos used in their venues',
+    },
+  },
   audit_events: {
     scope: 'organization',
     exceptions: { actor_insert: 'Every member records their own actions' },
@@ -45,6 +50,24 @@ export const tables: Readonly<
       device_update: 'A device records its latest acknowledged event',
     },
   },
+  campaign_decisions: {
+    scope: 'organization',
+    exceptions: {
+      published_select: 'Editors see campaigns published in their venues',
+    },
+  },
+  campaign_revisions: {
+    scope: 'organization',
+    exceptions: {
+      published_select: 'Editors see campaigns published in their venues',
+    },
+  },
+  campaigns: {
+    scope: 'organization',
+    exceptions: {
+      published_select: 'Editors see campaigns published in their venues',
+    },
+  },
   device_challenges: { scope: 'internal' },
   device_tokens: { scope: 'internal' },
   heartbeats: {
@@ -54,8 +77,20 @@ export const tables: Readonly<
       device_insert: 'A device reports its own state',
     },
   },
+  idempotency_keys: {
+    scope: 'organization',
+    exceptions: {
+      actor_select: 'Every member repeats their own requests',
+      actor_insert: 'Every member stores their own requests',
+      actor_delete: 'Every member removes their own expired requests',
+    },
+  },
   invitations: { scope: 'organization' },
   jobs: { scope: 'organization' },
+  manifest_assets: {
+    scope: 'venue',
+    exceptions: { device_select: 'A device downloads its own media' },
+  },
   manifests: {
     scope: 'venue',
     exceptions: { device_select: 'A device reads its own manifests' },
@@ -68,6 +103,8 @@ export const tables: Readonly<
     scope: 'organization',
     exceptions: { identity_select: 'People see their own memberships' },
   },
+  notice_revisions: { scope: 'venue' },
+  notices: { scope: 'venue' },
   organizations: {
     scope: 'organization',
     exceptions: {
@@ -93,6 +130,8 @@ export const tables: Readonly<
       device_select: 'A device learns which events were stored',
     },
   },
+  publication_targets: { scope: 'venue' },
+  publications: { scope: 'venue' },
   reporting_gaps: { scope: 'venue' },
   screen_group_members: { scope: 'venue' },
   screen_groups: { scope: 'venue' },

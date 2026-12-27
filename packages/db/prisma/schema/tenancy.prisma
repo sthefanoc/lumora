@@ -25,6 +25,8 @@ model Organization {
   auditEvents  AuditEvent[]
   assets       Asset[]
   jobs         Job[]
+  campaigns    Campaign[]
+  requests     IdempotencyKey[]
 
   @@map("organizations")
 }
@@ -122,16 +124,21 @@ model Venue {
   locale         String
   hours          Json
   brandingName   String   @map("branding_name")
+  logoAssetId    String?  @map("logo_asset_id") @db.Uuid
   version        Int      @default(1)
   createdAt      DateTime @default(dbgenerated("statement_timestamp()")) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime @default(dbgenerated("statement_timestamp()")) @map("updated_at") @db.Timestamptz(3)
 
   organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  logo         Asset?            @relation(fields: [organizationId, logoAssetId], references: [organizationId, id], onDelete: Restrict, onUpdate: Restrict)
   editors      MembershipVenue[]
   screens      Screen[]
   groups       ScreenGroup[]
+  notices      Notice[]
+  publications Publication[]
 
   @@id([organizationId, id])
+  @@index([organizationId, logoAssetId])
   @@map("venues")
 }
 
@@ -155,6 +162,7 @@ model Screen {
   pairing       Pairing?
   bindings      Binding[]
   reportingGaps ReportingGap[]
+  targets       PublicationTarget[]
 
   @@id([organizationId, id])
   @@unique([organizationId, venueId, id])

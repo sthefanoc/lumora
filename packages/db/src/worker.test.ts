@@ -236,7 +236,7 @@ describe('worker context', () => {
     await addJob(a);
     const settings = settingsOf(await claim());
     for (const table of Object.keys(tables)) {
-      if (['assets', 'jobs'].includes(table)) continue;
+      if (['assets', 'jobs', 'publication_targets'].includes(table)) continue;
       await expect(
         query(settings, `SELECT * FROM public.${table}`),
       ).rejects.toThrow('permission denied');

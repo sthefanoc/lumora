@@ -42,6 +42,7 @@ model Binding {
   manifests      Manifest[]
   heartbeats     Heartbeat[]
   playbackEvents PlaybackEvent[]
+  manifestAssets ManifestAsset[]
 
   @@id([organizationId, id])
   @@unique([organizationId, venueId, screenId, id])
@@ -94,6 +95,8 @@ model Manifest {
 
   binding Binding @relation(fields: [organizationId, venueId, screenId, bindingId], references: [organizationId, venueId, screenId, id], onDelete: Restrict, onUpdate: Restrict)
 
+  assets ManifestAsset[]
+
   @@id([organizationId, screenId, generation])
   @@index([organizationId, bindingId, generation])
   @@map("manifests")
@@ -142,6 +145,9 @@ model PlaybackEvent {
   reportedStartedAt DateTime? @map("reported_started_at") @db.Timestamptz(3)
   playedMs          Int       @map("played_ms")
   outcome           String
+  /// Whether a manifest of this device held the revision at that time. A trigger
+  /// sets it. Null for events from before it existed. Only true may be charged.
+  scheduled         Boolean?
   receivedAt        DateTime  @default(dbgenerated("statement_timestamp()")) @map("received_at") @db.Timestamptz(3)
 
   binding Binding @relation(fields: [organizationId, venueId, screenId, bindingId], references: [organizationId, venueId, screenId, id], onDelete: Restrict, onUpdate: Restrict)

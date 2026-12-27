@@ -1,5 +1,6 @@
 /// Work for the background worker. A row is deleted when the work is done. At
-/// most one job exists for each kind and subject.
+/// most one job exists for each kind and subject. `screen.compile` stays as long
+/// as the screen has a device, and also renews its lease.
 model Job {
   organizationId String    @map("organization_id") @db.Uuid
   id             String    @default(dbgenerated("gen_random_uuid()")) @db.Uuid

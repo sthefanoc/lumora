@@ -26,15 +26,20 @@ const contextHelpers = [
 /** The API has no right to call these. */
 const workerFunctions = [
   'app.claim_job(text[])',
+  'app.compiled_screen_id()',
   'app.worker_organization_id()',
 ];
 /** Triggers that need to see rows which the caller cannot. */
 const triggers = [
+  'app.apply_binding()',
   'app.apply_heartbeat()',
+  'app.apply_publication()',
+  'app.apply_venue()',
+  'app.check_playback()',
   'app.keep_administrator()',
   'app.mark_reporting_incomplete()',
 ];
-/** The API has no right to call these. */
+/** Only for the screen of a leased compile job. */
 const compilerFunctions = [
   'app.reserve_generation(uuid,uuid)',
   'app.store_manifest(uuid,uuid,uuid,bigint,integer,text,bytea,timestamp with time zone,timestamp with time zone)',
@@ -105,13 +110,13 @@ describe('row-level security', () => {
     expect(await findSchemaProblems(admin, tables)).toEqual([]);
   });
 
-  const table = `CREATE TABLE public.notices (
+  const table = `CREATE TABLE public.samples (
       organization_id uuid NOT NULL REFERENCES public.organizations (id),
       venue_id uuid NOT NULL, id uuid NOT NULL, PRIMARY KEY (organization_id, id));
-    ALTER TABLE public.notices ENABLE ROW LEVEL SECURITY;
-    ALTER TABLE public.notices FORCE ROW LEVEL SECURITY;`;
+    ALTER TABLE public.samples ENABLE ROW LEVEL SECURITY;
+    ALTER TABLE public.samples FORCE ROW LEVEL SECURITY;`;
   const policy = (expression: string, to = 'lumora_api', kind = 'SELECT') =>
-    `${table} CREATE POLICY p ON public.notices FOR ${kind} TO ${to}
+    `${table} CREATE POLICY p ON public.samples FOR ${kind} TO ${to}
       ${kind === 'INSERT' ? 'WITH CHECK' : 'USING'} (${expression});`;
   const inOrganization = 'organization_id = (SELECT app.organization_id())';
   const assigned = 'venue_id = ANY ((SELECT app.assigned_venue_ids())::uuid[])';
@@ -123,7 +128,7 @@ describe('row-level security', () => {
   /** Applies a change, checks the schema and undoes the change. */
   async function problemsAfter(
     sql: string,
-    added: Partial<typeof tables> = { notices: { scope: 'venue' } },
+    added: Partial<typeof tables> = { samples: { scope: 'venue' } },
   ): Promise<string[]> {
     await admin.query('BEGIN');
     try {
@@ -152,7 +157,7 @@ describe('row-level security', () => {
     [
       'worker form',
       `${policy(inJob, 'lumora_worker')}
-       GRANT SELECT ON public.notices TO lumora_worker;`,
+       GRANT SELECT ON public.samples TO lumora_worker;`,
     ],
     [
       'narrower worker form',
@@ -211,7 +216,7 @@ describe('row-level security', () => {
       'hides its venue',
       policy(venueForm),
       'venue column',
-      { notices: { scope: 'organization' } },
+      { samples: { scope: 'organization' } },
     ],
     [
       'is not forced',
@@ -220,19 +225,19 @@ describe('row-level security', () => {
     ],
     [
       'is open to another role',
-      `${table} GRANT SELECT ON public.notices TO PUBLIC;`,
+      `${table} GRANT SELECT ON public.samples TO PUBLIC;`,
       'unknown role',
     ],
     [
       'grants a column to another role',
-      `${table} GRANT SELECT (id) ON public.notices TO PUBLIC;`,
+      `${table} GRANT SELECT (id) ON public.samples TO PUBLIC;`,
       'unknown role',
     ],
     [
       'is internal and open to the runtime role',
-      `${table} GRANT SELECT (id) ON public.notices TO lumora_api;`,
+      `${table} GRANT SELECT (id) ON public.samples TO lumora_api;`,
       'internal table is open',
-      { notices: { scope: 'internal' } },
+      { samples: { scope: 'internal' } },
     ],
     [
       'has no organization in its key',
@@ -242,19 +247,19 @@ describe('row-level security', () => {
     [
       'refers to a venue without the organization',
       `${table} CREATE UNIQUE INDEX ON public.screens (id);
-      ALTER TABLE public.notices ADD CONSTRAINT f FOREIGN KEY (id) REFERENCES public.screens (id);`,
+      ALTER TABLE public.samples ADD CONSTRAINT f FOREIGN KEY (id) REFERENCES public.screens (id);`,
       'foreign key without',
     ],
     [
       'is in another schema',
-      'CREATE SCHEMA other; CREATE TABLE other.notices (id uuid);',
-      'other.notices: not classified',
+      'CREATE SCHEMA other; CREATE TABLE other.samples (id uuid);',
+      'other.samples: not classified',
       {},
     ],
     [
       'is a view',
-      'CREATE VIEW app.notices AS SELECT * FROM public.venues;',
-      'app.notices: not classified',
+      'CREATE VIEW app.samples AS SELECT * FROM public.venues;',
+      'app.samples: not classified',
       {},
     ],
     ['was removed', 'SELECT 1;', 'does not exist'],
@@ -268,7 +273,7 @@ describe('row-level security', () => {
       'has an exception that ignores the context',
       policy('true'),
       'does not use the context',
-      { notices: { scope: 'venue', exceptions: { p: 'x' } } },
+      { samples: { scope: 'venue', exceptions: { p: 'x' } } },
     ],
   ])('rejects a table that %s', async (_, sql, problem, added) => {
     expect((await problemsAfter(sql, added)).join('\n')).toContain(problem);
@@ -331,7 +336,13 @@ describe('functions with the rights of their owner', () => {
         WHERE ${applicationSchema}
           AND has_function_privilege('lumora_worker', oid, 'EXECUTE')
         ORDER BY 1`),
-    ).toEqual(['app.requested_job_id()', ...workerFunctions].sort());
+    ).toEqual(
+      [
+        'app.requested_job_id()',
+        ...workerFunctions,
+        ...compilerFunctions,
+      ].sort(),
+    );
   });
 
   it('belong to lumora_functions, fix the search path and use no dynamic SQL', async () => {

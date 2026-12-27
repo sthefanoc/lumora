@@ -50,6 +50,18 @@ interface Tenant {
   groups: [string, string];
   /** Current devices of the screens. */
   devices: [Device, Device];
+  /** Published in each venue. */
+  content: [Content, Content];
+}
+
+interface Content {
+  noticeId: string;
+  noticeRevisionId: string;
+  campaignId: string;
+  campaignRevisionId: string;
+  assetId: string;
+  noticePublicationId: string;
+  campaignPublicationId: string;
 }
 
 interface Device {
@@ -221,6 +233,10 @@ async function seedTenant(name: string): Promise<Tenant> {
     await seedDevice(id, venues[0]!, screens[0]!),
     await seedDevice(id, venues[1]!, screens[1]!),
   ];
+  const content = [
+    await seedContent(administrator, id, venues[0]!, screens[0]!),
+    await seedContent(administrator, id, venues[1]!, screens[1]!),
+  ];
   await admin.query(
     `INSERT INTO access_grants (organization_id, operator_id, granted_by, expires_at, ended_at)
      SELECT $1, $2, id, now() + interval '1 hour', now() FROM users WHERE subject = $3`,
@@ -235,7 +251,125 @@ async function seedTenant(name: string): Promise<Tenant> {
     screens: screens as [string, string],
     groups: groups as [string, string],
     devices: devices as [Device, Device],
+    content: content as [Content, Content],
   };
+}
+
+const interval = {
+  startsAt: new Date('2027-01-01T00:00:00Z'),
+  endsAt: new Date('2027-02-01T00:00:00Z'),
+};
+
+/** A published notice and campaign, and a file in the manifest of the screen. */
+async function seedContent(
+  administrator: Identity,
+  organizationId: string,
+  venueId: string,
+  screenId: string,
+): Promise<Content> {
+  const { rows } = await admin.query<{ id: string }>(
+    `INSERT INTO assets (organization_id, state, source_mime_type, source_length,
+       source_digest, digest, byte_length, mime_type, width, height, duration_ms)
+     VALUES ($1, 'ready', 'image/png', 1, $2, $2, 1, 'image/png', 1, 1, 10000)
+     RETURNING id`,
+    [organizationId, 'c'.repeat(64)],
+  );
+  const assetId = rows[0]!.id;
+  await admin.query(
+    `INSERT INTO manifest_assets (organization_id, venue_id, screen_id,
+       binding_id, generation, asset_id, digest)
+     SELECT organization_id, venue_id, screen_id, binding_id, generation, $2, $3
+     FROM manifests WHERE screen_id = $1`,
+    [screenId, assetId, 'c'.repeat(64)],
+  );
+  return inOrganization(administrator, organizationId, async (transaction) => {
+    const user = await userId(administrator);
+    const scope = { organizationId, venueId };
+    const notice = await transaction.notice.create({ data: scope });
+    const noticeRevision = await transaction.noticeRevision.create({
+      data: {
+        ...scope,
+        ...interval,
+        noticeId: notice.id,
+        number: 1,
+        title: 'x',
+        body: 'x',
+        priority: 'normal',
+        authorId: user,
+      },
+    });
+    const campaign = await transaction.campaign.create({
+      data: { organizationId },
+    });
+    const campaignRevision = await transaction.campaignRevision.create({
+      data: {
+        ...interval,
+        organizationId,
+        campaignId: campaign.id,
+        number: 1,
+        name: 'x',
+        assetId,
+        position: 0,
+        authorId: user,
+      },
+    });
+    await transaction.campaignDecision.create({
+      data: {
+        organizationId,
+        revisionId: campaignRevision.id,
+        decision: 'approved',
+        decidedBy: user,
+      },
+    });
+    const publish = async (item: object) => {
+      const { id } = await transaction.publication.create({
+        data: {
+          ...scope,
+          ...interval,
+          ...item,
+          screenIds: [screenId],
+          publishedBy: user,
+        },
+      });
+      return id;
+    };
+    const content = {
+      noticeId: notice.id,
+      noticeRevisionId: noticeRevision.id,
+      campaignId: campaign.id,
+      campaignRevisionId: campaignRevision.id,
+    };
+    const result = {
+      ...content,
+      assetId,
+      noticePublicationId: await publish({
+        noticeId: content.noticeId,
+        noticeRevisionId: content.noticeRevisionId,
+      }),
+      campaignPublicationId: await publish({
+        campaignId: content.campaignId,
+        campaignRevisionId: content.campaignRevisionId,
+      }),
+    };
+    await transaction.idempotencyKey.create({
+      data: {
+        organizationId,
+        actorId: user,
+        key: screenId,
+        requestHash: hash('x'),
+        response: {},
+      },
+    });
+    return result;
+  });
+}
+
+async function userId({ subject }: Identity): Promise<string> {
+  const { rows } = await admin.query<{ id: string }>(
+    'SELECT id FROM users WHERE subject = $1',
+    [subject],
+  );
+  return rows[0]!.id;
 }
 
 /** A current device with a token and a row in every table of devices. */
@@ -634,9 +768,49 @@ describe('editor', () => {
       const other = rows.filter(({ venue }) => venue !== a.venues[0]);
       expect([table, other]).toEqual([table, []]);
     }
+    // Only what was published in the assigned venue.
+    const [content] = a.content;
+    const published: Record<string, [string, string]> = {
+      assets: ['id', content.assetId],
+      campaigns: ['id', content.campaignId],
+      campaign_revisions: ['id', content.campaignRevisionId],
+      campaign_decisions: ['revision_id', content.campaignRevisionId],
+    };
+    for (const [table, [key, id]] of Object.entries(published)) {
+      expect([
+        table,
+        await ids(`SELECT ${key} AS id FROM public.${table}`),
+      ]).toEqual([table, [id]]);
+    }
     for (const table of tenantTables) {
-      if (table === 'organizations' || venueTables.includes(table)) continue;
+      if (
+        table === 'organizations' ||
+        venueTables.includes(table) ||
+        table in published
+      ) {
+        continue;
+      }
       expect([table, await visible(settings, table)]).toEqual([table, []]);
+    }
+  });
+
+  it('sees the logo of an assigned venue, but not of another one', async () => {
+    const [, other] = a.content;
+    const sql = `SELECT id FROM assets WHERE id = '${other.assetId}'`;
+    const settings = as('member', a.editor, a.id);
+    for (const [venue, visible] of [
+      [a.venues[1], 0],
+      [a.venues[0], 1],
+    ] as const) {
+      await admin.query('UPDATE venues SET logo_asset_id = $2 WHERE id = $1', [
+        venue,
+        other.assetId,
+      ]);
+      expect((await query(settings, sql)).count).toBe(visible);
+      await admin.query(
+        'UPDATE venues SET logo_asset_id = NULL WHERE id = $1',
+        [venue],
+      );
     }
   });
 
@@ -676,6 +850,219 @@ describe('editor', () => {
       );
       expect(await transaction.venue.count()).toBe(0);
     });
+  });
+});
+
+describe('publishing', () => {
+  const insertNotice = `INSERT INTO notice_revisions (organization_id, venue_id,
+      notice_id, number, title, body, priority, starts_at, ends_at, author_id)
+    VALUES ($1, $2, $3, 2, 'x', 'x', 'normal', now(), now() + interval '1 day', $4)`;
+  const publishNotice = `INSERT INTO publications (organization_id, venue_id,
+      notice_id, notice_revision_id, screen_ids, starts_at, ends_at, published_by)
+    VALUES ($1, $2, $3, $4, ARRAY[$5]::uuid[], now(), now() + interval '1 day', $6)`;
+  const publishCampaign = publishNotice.replaceAll('notice_', 'campaign_');
+  const end = `UPDATE publications SET ended_at = now(), end_reason = 'other',
+      ended_by = app.user_id() WHERE id = $1`;
+
+  it('lets an editor write notices of assigned venues in their own name only', async () => {
+    const settings = as('member', a.editor, a.id);
+    const editor = await userId(a.editor);
+    const [own, other] = a.content;
+    expect(
+      (
+        await query(settings, insertNotice, [
+          a.id,
+          a.venues[0],
+          own.noticeId,
+          editor,
+        ])
+      ).count,
+    ).toBe(1);
+    for (const values of [
+      [a.id, a.venues[1], other.noticeId, editor],
+      [a.id, a.venues[0], own.noticeId, await userId(a.administrator)],
+      [b.id, b.venues[0], b.content[0].noticeId, editor],
+    ]) {
+      await expect(query(settings, insertNotice, values)).rejects.toThrow(
+        'row-level security',
+      );
+    }
+    await expect(
+      query(settings, insertNotice, [
+        a.id,
+        a.venues[0],
+        other.noticeId,
+        editor,
+      ]),
+    ).rejects.toThrow('foreign key');
+  });
+
+  it('keeps revisions, decisions and publications as they were', async () => {
+    for (const person of [a.editor, a.administrator]) {
+      const settings = as('member', person, a.id);
+      for (const sql of [
+        `UPDATE notice_revisions SET title = 'y'`,
+        'DELETE FROM notice_revisions',
+        'UPDATE campaign_revisions SET position = 1',
+        `UPDATE campaign_decisions SET decision = 'rejected'`,
+        'DELETE FROM campaign_decisions',
+        `UPDATE publications SET screen_ids = '{}'`,
+        'UPDATE publications SET published_at = now()',
+        'DELETE FROM publications',
+        `INSERT INTO publication_targets (organization_id) VALUES ('${a.id}')`,
+        'UPDATE publication_targets SET first_generation = 1',
+        'DELETE FROM publication_targets',
+        `INSERT INTO manifest_assets (organization_id) VALUES ('${a.id}')`,
+        `UPDATE idempotency_keys SET response = '1'`,
+        `INSERT INTO idempotency_keys (created_at) VALUES (now())`,
+      ]) {
+        await expect(query(settings, sql)).rejects.toThrow('permission denied');
+      }
+    }
+  });
+
+  it('publishes to screens of the own venue only', async () => {
+    const settings = as('member', a.administrator, a.id);
+    const user = await userId(a.administrator);
+    const [own] = a.content;
+    await admin.query(
+      `UPDATE publications SET ended_at = now(), ended_by = $2,
+         end_reason = 'other' WHERE id = $1`,
+      [own.noticePublicationId, user],
+    );
+    const values = (screen: string) => [
+      a.id,
+      a.venues[0],
+      own.noticeId,
+      own.noticeRevisionId,
+      screen,
+      user,
+    ];
+    expect(
+      (await query(settings, publishNotice, values(a.screens[0]))).count,
+    ).toBe(1);
+    for (const screen of [a.screens[1], b.screens[0]]) {
+      await expect(
+        query(settings, publishNotice, values(screen)),
+      ).rejects.toThrow('foreign key');
+    }
+    await admin.query(
+      `UPDATE publications SET ended_at = NULL, ended_by = NULL,
+         end_reason = NULL WHERE id = $1`,
+      [own.noticePublicationId],
+    );
+    await expect(
+      query(settings, publishNotice, values(a.screens[0])),
+    ).rejects.toThrow('publications_notice_key');
+  });
+
+  it('needs an administrator and an approved revision for a campaign', async () => {
+    const [{ campaignId, assetId }] = a.content;
+    const user = await userId(a.administrator);
+    const { rows } = await admin.query<{ id: string }>(
+      `INSERT INTO campaign_revisions (organization_id, campaign_id, number,
+         name, asset_id, position, starts_at, ends_at, author_id)
+       VALUES ($1, $2, 2, 'x', $3, 0, now(), now() + interval '1 day', $4)
+       RETURNING id`,
+      [a.id, campaignId, assetId, user],
+    );
+    const revisionId = rows[0]!.id;
+    await admin.query(
+      `UPDATE publications SET ended_at = now(), ended_by = $2,
+         end_reason = 'other' WHERE campaign_id = $1`,
+      [campaignId, user],
+    );
+    const publish = async (person: Identity) =>
+      query(as('member', person, a.id), publishCampaign, [
+        a.id,
+        a.venues[0],
+        campaignId,
+        revisionId,
+        a.screens[0],
+        await userId(person),
+      ]);
+    const refused = (person: Identity, reason = 'is not approved') =>
+      expect(publish(person)).rejects.toThrow(reason);
+    const decide = (decision: string) =>
+      admin.query(
+        `INSERT INTO campaign_decisions (organization_id, revision_id, decision, decided_by)
+         VALUES ($1, $2, $3, $4)
+         ON CONFLICT (organization_id, revision_id) DO UPDATE SET decision = $3`,
+        [a.id, revisionId, decision, user],
+      );
+    await refused(a.administrator);
+    await decide('rejected');
+    await refused(a.administrator);
+    await decide('approved');
+    await refused(a.editor, 'row-level security');
+    expect((await publish(a.administrator)).count).toBe(1);
+  });
+
+  it('accepts a decision only from an administrator in their own name', async () => {
+    const insert = `INSERT INTO campaign_decisions
+        (organization_id, revision_id, decision, decided_by)
+      VALUES ($1, $2, 'approved', $3)`;
+    const { campaignRevisionId } = a.content[0];
+    for (const [caller, decider] of [
+      [a.editor, a.editor],
+      [a.administrator, a.editor],
+      [b.administrator, b.administrator],
+    ] as const) {
+      await expect(
+        query(as('member', caller, a.id), insert, [
+          a.id,
+          campaignRevisionId,
+          await userId(decider),
+        ]),
+      ).rejects.toThrow('row-level security');
+    }
+  });
+
+  it('lets an editor end notices of assigned venues only', async () => {
+    const tenant = await seedTenant('ending');
+    const settings = as('member', tenant.editor, tenant.id);
+    const [own, other] = tenant.content;
+    for (const [id, count] of [
+      [own.noticePublicationId, 1],
+      [own.campaignPublicationId, 0],
+      [other.noticePublicationId, 0],
+    ] as const) {
+      expect((await query(settings, end, [id])).count).toBe(count);
+    }
+  });
+
+  it('creates targets and compile jobs with the publication', async () => {
+    const { rows } = await admin.query(
+      `SELECT t.publication_id, j.kind FROM publication_targets t
+       JOIN jobs j ON j.subject_id = t.screen_id
+       WHERE t.publication_id = ANY ($1)`,
+      [[a.content[0].noticePublicationId, a.content[1].noticePublicationId]],
+    );
+    expect(rows).toHaveLength(2);
+    expect(rows).toContainEqual({
+      publication_id: a.content[1].noticePublicationId,
+      kind: 'screen.compile',
+    });
+  });
+
+  it('shows keys of requests to their actor and removes only expired ones', async () => {
+    const editor = await userId(a.editor);
+    const insert = `INSERT INTO idempotency_keys
+      (organization_id, actor_id, key, request_hash, response)
+      VALUES ($1, $2, 'x', sha256('x'), '{}')`;
+    const settings = as('member', a.editor, a.id);
+    expect((await query(settings, insert, [a.id, editor])).count).toBe(1);
+    await expect(
+      query(settings, insert, [a.id, await userId(a.administrator)]),
+    ).rejects.toThrow('row-level security');
+    expect(
+      (
+        await query(
+          as('member', a.administrator, a.id),
+          'DELETE FROM idempotency_keys',
+        )
+      ).count,
+    ).toBe(0);
   });
 });
 
@@ -791,6 +1178,7 @@ describe('device', () => {
       manifests: ['binding_id', device.bindingId],
       heartbeats: ['binding_id', device.bindingId],
       playback_events: ['binding_id', device.bindingId],
+      manifest_assets: ['binding_id', device.bindingId],
     };
     for (const table of tenantTables) {
       const [key, value] = keys[table] ?? [];
