@@ -6,6 +6,7 @@ echo "== clock"; date -u +%FT%T.%3NZ; cat /proc/uptime
 echo "rtc: $(cat /sys/class/rtc/rtc0/since_epoch 2>&1)"
 stat -c 'synchronized: %y' /run/systemd/timesync/synchronized 2>&1
 timedatectl timesync-status 2>&1 | grep -E 'Server|Offset|Packet count'
+echo "== health"; /usr/local/bin/lumora-health
 echo "== heat"; vcgencmd measure_temp; vcgencmd get_throttled
 echo "== services"
 systemctl show lumora-agent lumora-kiosk -p Id,ActiveState,NRestarts,ActiveEnterTimestampMonotonic

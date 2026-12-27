@@ -44,7 +44,7 @@ To update an input, change its version, URL and checksum together, compare the c
    `rotation` is 90 or 270, depending on the side to which the monitor is turned. It is the only choice about the screen. An invalid file changes nothing and is logged as `not-provisioned`.
 
 4. For access, add the files `ssh` (empty) and `userconf.txt` (`name:password-hash` from `openssl passwd -6`) to the boot partition, as Raspberry Pi documents. Without them nobody can log in. Do this in the lab only: a venue network must not reach the device.
-5. Start the device with a network that offers time. The neutral slate appears in four languages. Run `sudo hwclock --show --utc` and compare the time.
+5. Start the device with a network that offers time. The neutral slate appears in four languages. Wait 15 minutes, so that the kernel copies the network time to the RTC. Then run `sudo lumora-health`. It must print `no faults`.
 6. Copy a schedule to the device and activate it. This first import provisions the player:
 
    ```sh
@@ -91,6 +91,21 @@ A crashed page can show an error of Chromium for up to two seconds before the sl
 - The kiosk can connect to loopback addresses only. The agent has the same limit until task M2-05 adds network functions, which must change `IPAddressDeny` in its unit.
 - A Chromium policy allows only the address of the agent and blocks developer tools, downloads, extensions and pop-ups. No keyboard shortcut of the compositor exists. Someone with a keyboard still reaches a login prompt on another terminal.
 - Anyone who can remove the storage card can read and change everything on it. The enclosure protects the device, not this image.
+
+## Check the clock and the storage
+
+`sudo lumora-health` takes three seconds. It prints `no faults`, or one line for each fault, and then ends with 1. `lumora-report` contains the same lines. Nothing sends them yet.
+
+| Fault | Meaning | Action |
+| --- | --- | --- |
+| `rtc-missing` | No hardware clock was found | Check the module and its pins |
+| `rtc-invalid` | The clock lost its power or cannot be read | Replace the battery, then start once with a network |
+| `rtc-stopped` | The clock does not advance | Replace the module |
+| `rtc-offset` | The clock differs from the system clock by more than 2 seconds | Connect the network, wait 15 minutes and check again. If it returns, replace the module. |
+| `storage-read-only` | The storage card refuses writes | Replace the card with a new image |
+| `storage-errors` | The file system has recorded errors | Replace the card soon |
+
+Run it at the installation, at each visit and after each unexplained restart. Without a network, compare the time also with a phone, because the system clock was set from the same hardware clock. A read-only disk together with a wrong hardware clock can lose playback records [without a trace](player-agent.md#playback-events), so treat reports from that period as incomplete.
 
 ## Diagnosis
 

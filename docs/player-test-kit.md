@@ -55,6 +55,7 @@ Use the [lab inventory](field/lab-inventory.md) and a device set up as in the [o
 | Rotation | Look at the slate after a start | Upright, fills the screen, no cursor, no border |
 | Monitor | Start the player with the monitor off, then switch it on. Later interrupt the power of the monitor alone. | The picture appears each time without a restart of the player |
 | Blanking | Leave a schedule on screen for one hour | The screen never turns off |
+| Clock and storage | `sudo lumora-health` 15 minutes after a start with a network, and again after ten minutes without power | `no faults` both times |
 | Watchdog | `sudo sh -c 'sync; echo c > /proc/sysrq-trigger'` stops the kernel | The device restarts by itself and shows content. Record the seconds. |
 | Decoding | Import `decode` with a synthetic 1080 × 1920 clip at 30 frames per second (command below). While it plays run `vcgencmd measure_clock h264`. | The clock is above 0, so the video hardware works. The clip looks smooth in a recording at 60 frames per second or more. |
 | Heat | Let `decode` play for 60 minutes in the closed enclosure and record the values each minute (command below) | `throttled=0x0` in every line. Record the highest temperature and the room temperature. |
@@ -98,7 +99,7 @@ for i in $(seq 60); do date -u +%T; vcgencmd measure_temp; vcgencmd get_throttle
    A camera with a visible clock can observe for you.
 
 4. Switch the outlet off and on at least three times, on different days. Content must return each time without a network.
-5. After 72 hours record a photograph that shows the notice, then `sudo lumora-report`.
+5. After 72 hours record a photograph that shows the notice, then `sudo lumora-report`. Its health section must show no faults.
 6. Measure the offset at the end. Connect the network and run `timedatectl timesync-status` as soon as `Packet count` is 1. `Offset` is the offset before the correction. Disconnect the network again.
 7. Advance the clock to five minutes before the end of the lease. This is the only change of the clock that the case allows.
 
@@ -160,6 +161,7 @@ Copy this for each device and language. Keep serial numbers and names in control
 | Check | Runs | Expected | Observed | Pass? |
 | --- | --- | --- | --- | --- |
 | Rotation, monitor, blanking | 1 each | As above | | |
+| Clock and storage health | 2 | `no faults` | | |
 | Watchdog restart | 1 | Restarts by itself | … s | |
 | Video hardware clock | 1 | Above 0 | | |
 | Highest temperature and room temperature, 60 min | 1 | `throttled=0x0` | … °C, … °C | |
