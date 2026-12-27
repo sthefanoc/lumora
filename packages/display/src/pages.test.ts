@@ -95,4 +95,87 @@ describe('feedPages', () => {
       ),
     );
   });
+
+  describe.each(['pt-BR', 'en', 'es', 'fr'] as const)(
+    'prices in %s',
+    (locale) => {
+      const format = createFormatter(locale, 'America/Sao_Paulo');
+      const translate = createTranslator(playerMessages, locale);
+      const pages = (feed: object) =>
+        texts(
+          feedPages(
+            [
+              {
+                observedAt: '2027-04-01T14:43:00Z',
+                fetchedAt: '2027-04-01T14:59:00Z',
+                delayMinutes: 15,
+                ...feed,
+              } as FeedItem,
+            ],
+            { width: 972, lines: 3 },
+            format,
+            translate,
+          ),
+        );
+      const quote = {
+        symbol: 'PETR4',
+        name: 'Petrobras PN',
+        exchange: 'B3 – Brasil, Bolsa, Balcão',
+        currency: 'BRL',
+        value: '36.12',
+        changePercent: '-1.25',
+      };
+      const rate = {
+        base: 'USD',
+        quote: 'BRL',
+        value: '5.4321',
+        changePercent: '0.50',
+      };
+      const attribution = 'Dados fornecidos por Exemplo S.A';
+      const disclosure = [
+        attribution,
+        translate('observedAt', {
+          time: format.time(Date.parse('2027-04-01T14:43:00Z')),
+        }),
+        translate('delay', { count: 15 }),
+      ];
+
+      it('never appear without their disclosure', () => {
+        const equities = pages({
+          feed: 'equities',
+          attribution,
+          values: [quote],
+        });
+        expect(equities).toHaveLength(1);
+        const fx = pages({
+          feed: 'fx',
+          attribution,
+          values: Array(6).fill(rate),
+        });
+        expect(fx.length).toBeGreaterThan(0);
+        const compact = (text: string) => text.replace(/[\s\u00A0]+/g, '');
+        for (const page of [...equities, ...fx]) {
+          for (const part of disclosure) {
+            expect(compact(page)).toContain(compact(part));
+          }
+        }
+        expect(compact(equities[0]!)).toContain(compact(quote.exchange));
+        expect(equities[0]).toContain('PETR4');
+        expect(equities[0]).toMatch(/36[.,]12/);
+      });
+
+      it('stay hidden when the disclosure does not fit', () => {
+        const long = { attribution: 'W'.repeat(80) };
+        const value = { ...quote, exchange: 'W'.repeat(40) };
+        expect(pages({ feed: 'equities', ...long, values: [value] })).toEqual(
+          [],
+        );
+        expect(pages({ feed: 'indices', ...long, values: [value] })).toEqual(
+          [],
+        );
+        const wide = { ...rate, value: '1'.repeat(40) };
+        expect(pages({ feed: 'fx', ...long, values: [wide] })).toEqual([]);
+      });
+    },
+  );
 });

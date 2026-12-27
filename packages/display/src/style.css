@@ -1,28 +1,29 @@
 /* Contrast of every text style is at least 4.5:1. Browser tests measure it. */
 
+/*
+ * One family for each font file. The browser then takes a character from the
+ * first file that has it, exactly like the width table. The extended file comes
+ * first, because the other one would build some of its letters from a base
+ * letter and an accent, with a different width.
+ */
 @font-face {
-  font-family: 'Lumora Sans';
+  font-family: 'Lumora Sans Extended';
   font-weight: 400;
   font-display: block;
   src: url('@fontsource/noto-sans/files/noto-sans-latin-ext-400-normal.woff2')
     format('woff2');
 }
 
-/* The later rule wins for the characters in its range. */
 @font-face {
   font-family: 'Lumora Sans';
   font-weight: 400;
   font-display: block;
   src: url('@fontsource/noto-sans/files/noto-sans-latin-400-normal.woff2')
     format('woff2');
-  unicode-range:
-    U+20-7E, U+A0-FF, U+131, U+152-153, U+2C6, U+2DA, U+2DC, U+2013-2014,
-    U+2018-201A, U+201C-201E, U+2022, U+2026, U+2039-203A, U+20AC, U+2122,
-    U+2212;
 }
 
 @font-face {
-  font-family: 'Lumora Sans';
+  font-family: 'Lumora Sans Extended';
   font-weight: 700;
   font-display: block;
   src: url('@fontsource/noto-sans/files/noto-sans-latin-ext-700-normal.woff2')
@@ -35,10 +36,6 @@
   font-display: block;
   src: url('@fontsource/noto-sans/files/noto-sans-latin-700-normal.woff2')
     format('woff2');
-  unicode-range:
-    U+20-7E, U+A0-FF, U+131, U+152-153, U+2C6, U+2DA, U+2DC, U+2013-2014,
-    U+2018-201A, U+201C-201E, U+2022, U+2026, U+2039-203A, U+20AC, U+2122,
-    U+2212;
 }
 
 .lumora-display {
@@ -51,7 +48,7 @@
   overflow: hidden;
   background: #14202b;
   color: #f4f6f8;
-  font-family: 'Lumora Sans', sans-serif;
+  font-family: 'Lumora Sans Extended', 'Lumora Sans', sans-serif;
   /* Text widths must equal the sums that text.ts calculates. */
   font-kerning: none;
   font-variant-ligatures: none;

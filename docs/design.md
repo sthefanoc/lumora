@@ -44,7 +44,7 @@ Use at least 40 px body text at native resolution, 4.5:1 contrast, static headli
 | Licensed headlines | 15 min | 2 h |
 | FX, equities and indices | 5 min | 15 min |
 
-Display attribution, observation time, currency, exchange and applicable delay. Suppress stale or unlicensed entries. Use a shorter provider limit where required. Never imply live market data. Review public redistribution, caching, geographic limits and deletion rights before enabling each source. Keep provider keys on the server.
+Display attribution, observation time, currency, exchange and applicable delay. Suppress stale or unlicensed entries. Use a shorter provider limit where required. Never imply live market data. A price always shares its page with its attribution, observation time, exchange and delay. The player hides a price when these do not fit beside it. Review public redistribution, caching, geographic limits and deletion rights before enabling each source. Keep provider keys on the server.
 
 Render an optional high-contrast QR code with a short human-readable URL. Use a reviewed HTTPS destination bound to an opaque campaign ID. Disable expired links, reject arbitrary redirects and aggregate scans without device fingerprinting. Test scanning from inside the cabin. Do not collect resident profiles, camera footage, microphone input or biometric data.
 
