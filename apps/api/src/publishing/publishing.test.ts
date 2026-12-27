@@ -866,6 +866,48 @@ describe('delivery', () => {
     });
   });
 
+  it('checks the rights of the exact asset in the device manifest including drift', async () => {
+    const screenId = await bench.createScreen(a);
+    const player = await bench.addPlayer(a, screenId);
+    const asset = await bench.addAsset(a.id, { rightsExpireAt: inHours(1) });
+    const campaign = await administrator.createApproved(asset.id);
+    await administrator.publish(campaign, [screenId], {
+      startsAt: inHours(-1),
+      endsAt: inHours(10),
+    });
+    await bench.compile();
+    const { bindingId, generation } = await player.activate();
+    // Move the snapshot's rights boundary into the recent past without sleeping.
+    const boundary = Date.now();
+    await bench.admin.query(
+      `UPDATE manifest_assets SET rights_expire_at = $1
+       WHERE binding_id = $2 AND generation = $3 AND asset_id = $4`,
+      [new Date(boundary - 120_000), bindingId, generation, asset.id],
+    );
+    const events = [-1, 0, 1].map((offset) =>
+      playbackEvent(bindingId, {
+        revisionId: campaign.revision.id,
+        startedAt: new Date(boundary + offset).toISOString(),
+      }),
+    );
+    const { body } = await player.client.request('POST', '/device/events', {
+      body: { events },
+    });
+    expect(body).toMatchObject({
+      acknowledged: events.map(({ id }) => id),
+      errors: [],
+    });
+    const { rows } = await bench.admin.query<{ scheduled: boolean }>(
+      'SELECT scheduled FROM playback_events WHERE binding_id = $1 ORDER BY started_at',
+      [bindingId],
+    );
+    expect(rows.map(({ scheduled }) => scheduled)).toEqual([
+      true,
+      false,
+      false,
+    ]);
+  });
+
   it('marks plays that the schedule of the device does not explain', async () => {
     const screenId = await bench.createScreen(a);
     const player = await bench.addPlayer(a, screenId);

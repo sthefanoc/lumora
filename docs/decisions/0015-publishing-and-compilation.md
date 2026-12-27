@@ -34,4 +34,4 @@
 - A device can download only the files of its latest manifest, while the lease and the usage rights last. The URL works for at most five minutes. Every refusal is the same 404.
 - An editor sees a campaign, its approval and its media once it is published in an assigned venue, and the logos of assigned venues.
 - Foreign keys from campaigns, manifests and venues keep an asset in use from being deleted.
-- A trigger marks each playback event as `scheduled` when a manifest of that device held the revision at that time, with the two minutes of drift from [decision 0004](0004-clock-trust-and-time-zones.md). Other events are acknowledged and kept, but must not be charged.
+- A trigger marks each playback event as `scheduled` when a manifest of that device held the revision at that time, with the two minutes of drift from [decision 0004](0004-clock-trust-and-time-zones.md). For a campaign the exact asset must appear in that generation. The earliest of its recorded rights expiry, the publication end and the lease end limits the play start before applying drift. Other events are acknowledged and kept, but must not be charged.
