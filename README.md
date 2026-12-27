@@ -11,6 +11,7 @@ Lumora is a proposed digital signage platform for venues with intermittent conne
 3. [Delivery roadmap](docs/roadmap.md) breaks the work into independently verifiable milestones.
 4. [Installation and operations](docs/setup.md) covers the lab, field deployment and recovery.
 5. [Acceptance tests](docs/testing.md) lists the evidence needed for release.
+6. [Development](docs/development.md) covers local setup and the checks run in CI.
 
 Start with one lobby and one elevator at a Brazilian condominium. Use the same venue and screen model for gyms, clinics, retailers and offices. Validate managed subscriptions, equipment rental and local advertising separately before funding self-service sales.
 

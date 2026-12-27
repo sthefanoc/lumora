@@ -1,0 +1,3 @@
+# Markdown is validated by tools/check-docs.ts. AGENTS.md is preserved verbatim.
+*.md
+pnpm-lock.yaml

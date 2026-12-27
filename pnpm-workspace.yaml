@@ -1,0 +1,6 @@
+packages:
+  - apps/*
+  - packages/*
+
+# Exact versions keep installs reproducible. Update them deliberately.
+savePrefix: ''
