@@ -65,6 +65,30 @@ export async function listOperators(url: string): Promise<OperatorRecord[]> {
   });
 }
 
+/** More than the generations of a screen in the 24-hour loss window. */
+const RESTORE_STEP = 1_000_000;
+
+/**
+ * Raises the generation counter of every screen, or of one, after a restore
+ * (decision 0003). Returns the number of changed screens.
+ */
+export function advanceGenerations(
+  url: string,
+  screenId?: string,
+): Promise<number> {
+  return connect(url, async (client) => {
+    const { rowCount } = await client.query(
+      `UPDATE public.screens SET generation = generation + $1
+       WHERE $2::uuid IS NULL OR id = $2`,
+      [RESTORE_STEP, screenId ?? null],
+    );
+    if (screenId !== undefined && rowCount === 0) {
+      throw new Error('No such screen');
+    }
+    return rowCount ?? 0;
+  });
+}
+
 function changeOperator(
   url: string,
   action: 'operator.added' | 'operator.removed',

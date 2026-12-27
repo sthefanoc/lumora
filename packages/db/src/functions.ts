@@ -1,8 +1,8 @@
 import { Prisma } from './generated/client.ts';
 import type { Transaction } from './context.ts';
 
-// Typed access to the restricted functions of decision 0007. All of them need
-// the identity context.
+// Typed access to the restricted functions of decision 0007 for people. All of
+// them need the identity context.
 
 export type InvitationOutcome =
   | { outcome: 'accepted'; organizationId: string; membershipId: string }

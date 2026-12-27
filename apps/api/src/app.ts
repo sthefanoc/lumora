@@ -10,7 +10,13 @@ import type { PrismaClient } from '@lumora/db';
 import { LogController, type FastifyServerOptions } from 'fastify';
 import { AuthenticationGuard, TokenVerifier } from './authentication.ts';
 import type { Config } from './config.ts';
+import { BindingsController } from './devices/bindings.ts';
+import { DeviceController } from './devices/delivery.ts';
+import { DevicesController } from './devices/identity.ts';
+import { OperatorDevicesController } from './devices/operator.ts';
+import { DeviceGuard } from './devices/session.ts';
 import { describe, ErrorFilter } from './errors.ts';
+import { RateLimits } from './rate-limits.ts';
 import { AccessGrantsController } from './routes/access-grants.ts';
 import { AuditEventsController } from './routes/audit-events.ts';
 import { GroupsController } from './routes/groups.ts';
@@ -28,16 +34,22 @@ import { CONFIG } from './tokens.ts';
   controllers: [
     AccessGrantsController,
     AuditEventsController,
+    BindingsController,
+    DeviceController,
+    DevicesController,
     GroupsController,
     HealthController,
     InvitationsController,
     MeController,
     MembershipsController,
+    OperatorDevicesController,
     OrganizationsController,
     ScreensController,
     VenuesController,
   ],
   providers: [
+    DeviceGuard,
+    RateLimits,
     Tenancy,
     { provide: APP_GUARD, useClass: AuthenticationGuard },
     { provide: APP_FILTER, useClass: ErrorFilter },
@@ -83,10 +95,14 @@ export async function createApp(
     }),
     genReqId: () => randomUUID(),
     requestIdHeader: false,
+    // Decides which address the rate limits count.
+    trustProxy:
+      config.trustedProxies.length > 0 ? [...config.trustedProxies] : false,
   };
   const adapter = new FastifyAdapter(options);
   const server = adapter.getInstance();
   server.decorateRequest('person', null);
+  server.decorateRequest('device', null);
   server.addHook('onRequest', async (request, reply) => {
     void reply
       .header('X-Request-Id', request.id)

@@ -22,6 +22,11 @@ export const tables: Readonly<
         reason: string;
         exceptions: Readonly<Record<string, string>>;
       }
+    | {
+        /** Only restricted functions reach it. No runtime role has a right. */
+        scope: 'internal';
+        exceptions?: undefined;
+      }
   >
 > = {
   access_grants: {
@@ -32,7 +37,27 @@ export const tables: Readonly<
     scope: 'organization',
     exceptions: { actor_insert: 'Every member records their own actions' },
   },
+  bindings: {
+    scope: 'venue',
+    exceptions: {
+      device_select: 'A device sees its own binding',
+      device_update: 'A device records its latest acknowledged event',
+    },
+  },
+  device_challenges: { scope: 'internal' },
+  device_tokens: { scope: 'internal' },
+  heartbeats: {
+    scope: 'venue',
+    exceptions: {
+      device_select: 'A device gets the receipt of its heartbeat',
+      device_insert: 'A device reports its own state',
+    },
+  },
   invitations: { scope: 'organization' },
+  manifests: {
+    scope: 'venue',
+    exceptions: { device_select: 'A device reads its own manifests' },
+  },
   membership_venues: {
     scope: 'venue',
     exceptions: { identity_select: 'People see their own assignments' },
@@ -48,6 +73,7 @@ export const tables: Readonly<
       tenant_select: 'Its key is id. Every member sees the name.',
     },
   },
+  pairings: { scope: 'venue' },
   platform_audit_events: {
     scope: 'global',
     reason: 'Actions of operators across organizations',
@@ -58,9 +84,17 @@ export const tables: Readonly<
     reason: 'Operators belong to the platform',
     exceptions: { identity_select: 'Operators see their own record' },
   },
+  playback_events: {
+    scope: 'venue',
+    exceptions: { device_insert: 'A device reports its own playback' },
+  },
+  reporting_gaps: { scope: 'venue' },
   screen_group_members: { scope: 'venue' },
   screen_groups: { scope: 'venue' },
-  screens: { scope: 'venue' },
+  screens: {
+    scope: 'venue',
+    exceptions: { device_select: 'A device sees the screen of its binding' },
+  },
   users: {
     scope: 'global',
     reason: 'A person can belong to several organizations',

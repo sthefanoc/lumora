@@ -159,7 +159,7 @@ export class ScreensController {
   }
 }
 
-async function findScreen(
+export async function findScreen(
   { transaction, organizationId }: TenantScope,
   id: string,
 ): Promise<Screen> {

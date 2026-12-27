@@ -13,20 +13,26 @@ import { z } from 'zod';
  */
 export const errorCodes = {
   malformed_request: 400,
+  binding_revoked: 401,
   invalid_token: 401,
+  binding_pending: 403,
   forbidden: 403,
   mfa_required: 403,
+  manifest_not_available: 404,
   not_found: 404,
   already_member: 409,
+  binding_not_pending: 409,
   invitation_not_expired: 409,
   last_administrator: 409,
   organization_has_member: 409,
+  public_key_in_use: 409,
   version_mismatch: 412,
   payload_too_large: 413,
   unsupported_media_type: 415,
   invalid_request: 422,
   organization_required: 422,
   if_match_required: 428,
+  rate_limited: 429,
   internal_error: 500,
   identity_provider_unavailable: 503,
 } as const;
@@ -46,7 +52,9 @@ export type FieldErrorCode =
   | 'exceeds_24_hours'
   | 'administrator_has_all_venues'
   | 'orientation_not_available'
-  | 'reference_not_found';
+  | 'reference_not_found'
+  | 'fingerprint_mismatch'
+  | 'binding_mismatch';
 
 export interface FieldError {
   /** Dot-separated, such as `hours.0.open`. */
@@ -57,13 +65,23 @@ export interface FieldError {
 export class ApiError extends Error {
   readonly code: ErrorCode;
   readonly fieldErrors: readonly FieldError[];
+  /** Sent as Retry-After. */
+  readonly retryAfterSeconds: number | undefined;
 
-  constructor(code: ErrorCode, fieldErrors: readonly FieldError[] = []) {
+  constructor(
+    code: ErrorCode,
+    fieldErrors: readonly FieldError[] = [],
+    retryAfterSeconds?: number,
+  ) {
     super(code);
     this.code = code;
     this.fieldErrors = fieldErrors;
+    this.retryAfterSeconds = retryAfterSeconds;
   }
 }
+
+export const rateLimited = (retryAfterSeconds: number) =>
+  new ApiError('rate_limited', [], retryAfterSeconds);
 
 export const invalidField = (path: string, code: FieldErrorCode) =>
   new ApiError('invalid_request', [{ path, code }]);
@@ -84,9 +102,9 @@ export function parse<T>(
   );
 }
 
-function toFieldErrors(
+export function toFieldErrors(
   entry: z.core.$ZodIssue,
-  prefix: string[],
+  prefix: string[] = [],
 ): FieldError[] {
   const path = [...prefix, ...entry.path].join('.');
   switch (entry.code) {
@@ -126,12 +144,15 @@ export class ErrorFilter implements ExceptionFilter {
     const http = host.switchToHttp();
     const request = http.getRequest<FastifyRequest>();
     const reply = http.getResponse<FastifyReply>();
-    const { code, fieldErrors } = toApiError(error);
+    const { code, fieldErrors, retryAfterSeconds } = toApiError(error);
     const status = errorCodes[code];
 
     if (status >= 500) request.log.error({ error: describe(error) }, code);
     if (status === 401) {
       void reply.header('WWW-Authenticate', 'Bearer error="invalid_token"');
+    }
+    if (retryAfterSeconds !== undefined) {
+      void reply.header('Retry-After', String(retryAfterSeconds));
     }
     void reply
       .status(status)

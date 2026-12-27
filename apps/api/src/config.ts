@@ -14,6 +14,15 @@ export interface Config {
     mfaAmrValues: readonly string[];
   };
   consoleUrl: string;
+  /** Proxies whose X-Forwarded-For names the real source address. */
+  trustedProxies: readonly string[];
+  /** Requests per minute (decision 0008). */
+  rateLimits: {
+    claims: number;
+    deviceAuthentication: number;
+    deviceTokens: number;
+    failedSignIns: number;
+  };
 }
 
 const list = z
@@ -25,6 +34,22 @@ const list = z
       .map((entry) => entry.trim())
       .filter((entry) => entry !== ''),
   );
+
+/** An IP address, or a network in CIDR form. */
+const isNetwork = (value: string) => {
+  const [address = '', prefix, ...rest] = value.split('/');
+  const version = isIP(address);
+  if (version === 0 || rest.length > 0) return false;
+  if (prefix === undefined) return true;
+  // A prefix of 0 would trust everyone.
+  return (
+    /^[1-9]\d{0,2}$/.test(prefix) &&
+    Number(prefix) <= (version === 4 ? 32 : 128)
+  );
+};
+
+const perMinute = (value: number) =>
+  z.coerce.number().int().min(1).max(100_000).default(value);
 
 const url = z.url({ protocol: /^https?$/ }).refine((value) => {
   const { username, password, search, hash } = new URL(value);
@@ -58,6 +83,14 @@ const environmentSchema = z
     OIDC_MFA_ACR_VALUES: list,
     OIDC_MFA_AMR_VALUES: list,
     CONSOLE_URL: url,
+    TRUSTED_PROXIES: list.refine(
+      (values) => values.every(isNetwork),
+      'Expected IP addresses or networks',
+    ),
+    RATE_LIMIT_CLAIMS: perMinute(10),
+    RATE_LIMIT_DEVICE_AUTHENTICATION: perMinute(600),
+    RATE_LIMIT_DEVICE_TOKENS: perMinute(10),
+    RATE_LIMIT_FAILED_SIGN_INS: perMinute(30),
   })
   .superRefine((env, context) => {
     const report = (name: keyof typeof env, message: string) => {
@@ -118,5 +151,12 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
       mfaAmrValues: data.OIDC_MFA_AMR_VALUES,
     },
     consoleUrl: data.CONSOLE_URL.replace(/\/$/, ''),
+    trustedProxies: data.TRUSTED_PROXIES,
+    rateLimits: {
+      claims: data.RATE_LIMIT_CLAIMS,
+      deviceAuthentication: data.RATE_LIMIT_DEVICE_AUTHENTICATION,
+      deviceTokens: data.RATE_LIMIT_DEVICE_TOKENS,
+      failedSignIns: data.RATE_LIMIT_FAILED_SIGN_INS,
+    },
   };
 }

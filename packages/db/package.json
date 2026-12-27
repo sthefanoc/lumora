@@ -9,6 +9,7 @@
     "./testing": "./src/testing.ts"
   },
   "scripts": {
+    "advance-generations": "node scripts/advance-generations.ts",
     "generate": "prisma generate",
     "migrate": "prisma migrate deploy",
     "operators": "node scripts/operators.ts",
