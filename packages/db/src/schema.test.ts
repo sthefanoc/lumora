@@ -18,17 +18,34 @@ const applicationSchema = `pronamespace::regnamespace::text !~ '^(pg_|informatio
 const contextHelpers = [
   'app.access()',
   'app.assigned_venue_ids()',
+  'app.device_binding_id()',
   'app.membership_id()',
   'app.operator_id()',
   'app.user_id()',
 ];
 /** Triggers that need to see rows which the caller cannot. */
-const triggers = ['app.keep_administrator()'];
+const triggers = [
+  'app.apply_heartbeat()',
+  'app.keep_administrator()',
+  'app.mark_reporting_incomplete()',
+];
+/** The API has no right to call these. */
+const compilerFunctions = [
+  'app.reserve_generation(uuid,uuid)',
+  'app.store_manifest(uuid,uuid,uuid,bigint,integer,text,bytea,timestamp with time zone,timestamp with time zone)',
+];
 const restrictedFunctions = [
   'app.accept_invitation(bytea)',
+  'app.claim_device(bytea,bytea)',
+  'app.create_challenge(uuid,bytea)',
   'app.create_organization(text,text,bytea)',
+  'app.issue_device_token(uuid,bytea,integer)',
+  'app.list_device_health(uuid,timestamp with time zone,uuid,integer)',
   'app.list_organizations(timestamp with time zone,uuid,integer)',
+  'app.redeem_challenge(uuid,bytea)',
   'app.reissue_first_invitation(uuid,bytea)',
+  'app.resolve_device_token(bytea)',
+  'app.revoke_binding(uuid,text)',
 ];
 
 let test: TestDatabase;
@@ -185,6 +202,12 @@ describe('row-level security', () => {
       'unknown role',
     ],
     [
+      'is internal and open to the runtime role',
+      `${table} GRANT SELECT (id) ON public.notices TO lumora_api;`,
+      'internal table is open',
+      { notices: { scope: 'internal' } },
+    ],
+    [
       'has no organization in its key',
       table.replace('(organization_id, id)', '(id)'),
       'primary key',
@@ -256,7 +279,24 @@ describe('functions with the rights of their owner', () => {
       await column(`
         SELECT oid::regprocedure::text AS value FROM pg_proc
         WHERE ${applicationSchema} AND prosecdef ORDER BY 1`),
-    ).toEqual([...contextHelpers, ...triggers, ...restrictedFunctions].sort());
+    ).toEqual(
+      [
+        ...contextHelpers,
+        ...triggers,
+        ...restrictedFunctions,
+        ...compilerFunctions,
+      ].sort(),
+    );
+  });
+
+  it('give the API no right to store manifests', async () => {
+    expect(
+      await column(`
+        SELECT oid::regprocedure::text AS value FROM pg_proc
+        WHERE ${applicationSchema} AND prosecdef
+          AND NOT has_function_privilege('lumora_api', oid, 'EXECUTE')
+        ORDER BY 1`),
+    ).toEqual(compilerFunctions);
   });
 
   it('belong to lumora_functions, fix the search path and use no dynamic SQL', async () => {

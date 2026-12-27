@@ -78,7 +78,7 @@ export function advanceGenerations(
 ): Promise<number> {
   return connect(url, async (client) => {
     const { rowCount } = await client.query(
-      `UPDATE public.screens SET generation = generation + $1
+      `UPDATE public.screens SET generation = coalesce(generation, 0) + $1
        WHERE $2::uuid IS NULL OR id = $2`,
       [RESTORE_STEP, screenId ?? null],
     );

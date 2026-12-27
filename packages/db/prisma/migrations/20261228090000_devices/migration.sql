@@ -1,5 +1,5 @@
 -- AlterTable
-ALTER TABLE "screens" ADD COLUMN     "generation" BIGINT NOT NULL DEFAULT 0;
+ALTER TABLE "screens" ADD COLUMN     "generation" BIGINT;
 
 -- CreateTable
 CREATE TABLE "pairings" (
@@ -495,7 +495,7 @@ BEGIN
 
   RETURN QUERY
   SELECT b.id, b.organization_id, b.screen_id, b.created_at, b.confirmed_at,
-    h.received_at, s.generation, h.active_generation, h.staged_generation,
+    h.received_at, coalesce(s.generation, 0), h.active_generation, h.staged_generation,
     h.highest_accepted_generation, h.supported_schemas, h.queued_events, h.lost_events,
     h.diagnostics
   FROM public.bindings b
@@ -521,7 +521,7 @@ CREATE FUNCTION app.reserve_generation(p_organization_id uuid, p_screen_id uuid)
 RETURNS TABLE (binding_id uuid, generation bigint)
 LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
 BEGIN ATOMIC
-  UPDATE public.screens s SET generation = s.generation + 1
+  UPDATE public.screens s SET generation = coalesce(s.generation, 0) + 1
   FROM public.bindings b
   WHERE s.organization_id = p_organization_id AND s.id = p_screen_id
     AND b.organization_id = s.organization_id AND b.screen_id = s.id

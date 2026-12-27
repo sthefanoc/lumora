@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createDatabase } from './client.ts';
@@ -29,8 +29,11 @@ const hash = (token: string) => createHash('sha256').update(token).digest();
 
 const operator = person('operator');
 /** Every table that belongs to an organization, also those of later tasks. */
-const tenantTables = Object.keys(tables).filter(
-  (name) => tables[name]?.scope !== 'global',
+const tenantTables = Object.keys(tables).filter((name) =>
+  ['venue', 'organization'].includes(tables[name]?.scope ?? ''),
+);
+const internalTables = Object.keys(tables).filter(
+  (name) => tables[name]?.scope === 'internal',
 );
 const venueTables = tenantTables.filter(
   (name) => tables[name]?.scope === 'venue',
@@ -45,6 +48,14 @@ interface Tenant {
   venues: [string, string];
   screens: [string, string];
   groups: [string, string];
+  /** Current devices of the screens. */
+  devices: [Device, Device];
+}
+
+interface Device {
+  bindingId: string;
+  /** Settings of a transaction with the device's access token. */
+  settings: Settings;
 }
 
 let test: TestDatabase;
@@ -193,6 +204,10 @@ async function seedTenant(name: string): Promise<Tenant> {
       });
     }
   });
+  const devices = [
+    await seedDevice(id, venues[0]!, screens[0]!),
+    await seedDevice(id, venues[1]!, screens[1]!),
+  ];
   await admin.query(
     `INSERT INTO access_grants (organization_id, operator_id, granted_by, expires_at, ended_at)
      SELECT $1, $2, id, now() + interval '1 hour', now() FROM users WHERE subject = $3`,
@@ -206,11 +221,66 @@ async function seedTenant(name: string): Promise<Tenant> {
     venues: venues as [string, string],
     screens: screens as [string, string],
     groups: groups as [string, string],
+    devices: devices as [Device, Device],
+  };
+}
+
+/** A current device with a token and a row in every table of devices. */
+async function seedDevice(
+  organizationId: string,
+  venueId: string,
+  screenId: string,
+): Promise<Device> {
+  const scope = [organizationId, venueId, screenId];
+  const token = randomBytes(32);
+  const { rows } = await admin.query<{ id: string }>(
+    `INSERT INTO bindings
+       (organization_id, venue_id, screen_id, public_key, status, confirmed_at)
+     VALUES ($1, $2, $3, $4, 'current', now()) RETURNING id`,
+    [...scope, randomBytes(32)],
+  );
+  const bindingId = rows[0]!.id;
+  await admin.query(
+    `INSERT INTO device_tokens (organization_id, binding_id, token_hash)
+     VALUES ($1, $2, $3)`,
+    [organizationId, bindingId, token],
+  );
+  await admin.query(
+    `INSERT INTO pairings (organization_id, venue_id, screen_id, code_hash)
+     VALUES ($1, $2, $3, $4)`,
+    [...scope, randomBytes(32)],
+  );
+  await admin.query(
+    `INSERT INTO manifests (organization_id, venue_id, screen_id, binding_id,
+       generation, schema, jws, payload_digest, issued_at, valid_until)
+     VALUES ($1, $2, $3, $4, 1, 1, 'x', sha256('x'), now(), now() + interval '1 hour')`,
+    [...scope, bindingId],
+  );
+  // Its trigger also creates the reporting gap.
+  await admin.query(
+    `INSERT INTO heartbeats (organization_id, venue_id, screen_id, binding_id,
+       highest_accepted_generation, supported_schemas, queued_events,
+       lost_events, lost_from, lost_to, diagnostics)
+     VALUES ($1, $2, $3, $4, 0, '{1}', 0, 1, now(), now(), '{}')`,
+    [...scope, bindingId],
+  );
+  await admin.query(
+    `INSERT INTO playback_events (organization_id, venue_id, screen_id,
+       binding_id, id, revision_id, started_at, played_ms, outcome)
+     VALUES ($1, $2, $3, $4, $5, $5, now(), 0, 'completed')`,
+    [...scope, bindingId, randomUUID()],
+  );
+  return {
+    bindingId,
+    settings: { context: 'device', device_token: token.toString('hex') },
   };
 }
 
 type Settings = Partial<
-  Record<'context' | 'issuer' | 'subject' | 'organization_id', string>
+  Record<
+    'context' | 'issuer' | 'subject' | 'organization_id' | 'device_token',
+    string
+  >
 >;
 
 const as = (
@@ -664,6 +734,289 @@ describe('operator grant', () => {
     expect(await addOperator(test.ownerUrl, temporary)).toBe(id);
     expect(await visible(settings, 'venues')).toEqual([]);
     await removeOperator(test.ownerUrl, temporary);
+  });
+});
+
+describe('device', () => {
+  const insertEvent = `INSERT INTO playback_events (organization_id, venue_id,
+      screen_id, binding_id, id, revision_id, started_at, played_ms, outcome)
+    VALUES ($1, $2, $3, $4, gen_random_uuid(), gen_random_uuid(), now(), 0, 'completed')`;
+
+  it('sees its own binding, screen, manifests and heartbeats only', async () => {
+    const [device] = a.devices;
+    const keys: Record<string, [string, string]> = {
+      bindings: ['id', device.bindingId],
+      screens: ['id', a.screens[0]],
+      manifests: ['binding_id', device.bindingId],
+      heartbeats: ['binding_id', device.bindingId],
+    };
+    for (const table of tenantTables) {
+      const [key, value] = keys[table] ?? [];
+      if (key === undefined) {
+        expect([table, await visible(device.settings, table)]).toEqual([
+          table,
+          [],
+        ]);
+        continue;
+      }
+      const { rows } = await query(
+        device.settings,
+        `SELECT ${key} AS key FROM public.${table}`,
+      );
+      expect([table, rows]).toEqual([table, [{ key: value }]]);
+    }
+  });
+
+  it.each<[string, () => Settings]>([
+    ['an unknown token', () => ({ context: 'device', device_token: 'ab' })],
+    ['no token', () => ({ context: 'device' })],
+    [
+      'a token in another context',
+      () => ({ ...a.devices[0].settings, context: 'member' }),
+    ],
+  ])('sees nothing with %s', async (_, settings) => {
+    for (const table of tenantTables) {
+      expect([table, await visible(settings(), table)]).toEqual([table, []]);
+    }
+  });
+
+  it('cannot report for another device, screen or organization', async () => {
+    const { settings, bindingId } = a.devices[0];
+    const own = [a.id, a.venues[0], a.screens[0], bindingId];
+    expect((await query(settings, insertEvent, own)).count).toBe(1);
+    for (const values of [
+      [a.id, a.venues[1], a.screens[1], a.devices[1].bindingId],
+      [b.id, b.venues[0], b.screens[0], b.devices[0].bindingId],
+    ]) {
+      await expect(query(settings, insertEvent, values)).rejects.toThrow(
+        'row-level security',
+      );
+    }
+    for (const values of [
+      [a.id, a.venues[1], a.screens[1], bindingId],
+      [b.id, b.venues[0], b.screens[0], bindingId],
+    ]) {
+      await expect(query(settings, insertEvent, values)).rejects.toThrow(
+        'foreign key',
+      );
+    }
+  });
+
+  it('cannot change its state or its manifests', async () => {
+    const { settings } = a.devices[0];
+    for (const sql of [
+      `UPDATE manifests SET activated_at = now()`,
+      `UPDATE screens SET generation = 5`,
+      `UPDATE heartbeats SET queued_events = 0`,
+      'DELETE FROM playback_events',
+      `INSERT INTO bindings (organization_id) VALUES (gen_random_uuid())`,
+      `UPDATE bindings SET public_key = sha256('x')`,
+    ]) {
+      await expect(query(settings, sql)).rejects.toThrow('permission denied');
+    }
+    await expect(
+      query(
+        settings,
+        `UPDATE bindings SET status = 'revoked', revoked_at = now(),
+           revocation_reason = 'other'`,
+      ),
+    ).rejects.toThrow('row-level security');
+    expect(
+      (await query(settings, 'UPDATE bindings SET last_event_at = now()'))
+        .count,
+    ).toBe(1);
+  });
+
+  it('loses access in the next statement after a revocation or expiry', async () => {
+    const tenant = await seedTenant('device-end');
+    const [first, second] = tenant.devices;
+    await admin.query(
+      `UPDATE bindings SET status = 'revoked', revoked_at = now(),
+         revocation_reason = 'lost' WHERE id = $1`,
+      [first.bindingId],
+    );
+    await admin.query(
+      `UPDATE device_tokens SET expires_at = now() - interval '1 second'
+       WHERE binding_id = $1`,
+      [second.bindingId],
+    );
+    for (const { settings } of tenant.devices) {
+      expect(await visible(settings, 'manifests')).toEqual([]);
+      expect(await visible(settings, 'bindings')).toEqual([]);
+    }
+  });
+
+  it('leaves challenges and tokens to the restricted functions', async () => {
+    expect(internalTables).toEqual(['device_challenges', 'device_tokens']);
+    for (const settings of [
+      a.devices[0].settings,
+      as('member', a.administrator, a.id),
+    ]) {
+      for (const table of internalTables) {
+        for (const sql of [`SELECT FROM ${table}`, `DELETE FROM ${table}`]) {
+          await expect(query(settings, sql)).rejects.toThrow(
+            'permission denied',
+          );
+        }
+      }
+      await expect(
+        query(settings, 'SELECT code_hash FROM pairings'),
+      ).rejects.toThrow('permission denied');
+    }
+  });
+});
+
+describe('bindings', () => {
+  it('cannot be revived, moved or created by an administrator', async () => {
+    const tenant = await seedTenant('binding-rules');
+    const settings = as('member', tenant.administrator, tenant.id);
+    await admin.query(
+      `UPDATE bindings SET status = 'revoked', revoked_at = now(),
+         revocation_reason = 'lost' WHERE id = $1`,
+      [tenant.devices[0].bindingId],
+    );
+    expect(
+      (
+        await query(
+          settings,
+          `UPDATE bindings SET status = 'current', revoked_at = NULL,
+             revocation_reason = NULL WHERE id = $1`,
+          [tenant.devices[0].bindingId],
+        )
+      ).count,
+    ).toBe(0);
+    for (const sql of [
+      `UPDATE bindings SET screen_id = '${tenant.screens[0]}'`,
+      `INSERT INTO bindings (organization_id) VALUES ('${tenant.id}')`,
+      'DELETE FROM bindings',
+      'UPDATE screens SET generation = 5',
+      `INSERT INTO manifests (organization_id) VALUES ('${tenant.id}')`,
+      `SELECT * FROM app.reserve_generation('${tenant.id}', '${tenant.screens[1]}')`,
+    ]) {
+      await expect(query(settings, sql)).rejects.toThrow('permission denied');
+    }
+  });
+
+  it('allow one current binding for each screen and one use of a key', async () => {
+    const insert = `INSERT INTO bindings
+        (organization_id, venue_id, screen_id, public_key, status, confirmed_at)
+      SELECT organization_id, venue_id, screen_id, $2, 'current', now()
+      FROM bindings WHERE id = $1`;
+    const { bindingId } = a.devices[0];
+    await expect(
+      admin.query(insert, [bindingId, randomBytes(32)]),
+    ).rejects.toThrow('bindings_current_key');
+    const { rows } = await admin.query<{ public_key: Buffer }>(
+      'SELECT public_key FROM bindings WHERE id = $1',
+      [b.devices[0].bindingId],
+    );
+    await expect(
+      admin.query(insert, [bindingId, rows[0]!.public_key]),
+    ).rejects.toThrow('bindings_public_key_key');
+  });
+
+  it('do not open for an editor', async () => {
+    const settings = as('member', a.editor, a.id);
+    expect(
+      (
+        await query(
+          settings,
+          `UPDATE bindings SET status = 'revoked', revoked_at = now(),
+             revocation_reason = 'other'`,
+        )
+      ).count,
+    ).toBe(0);
+    await expect(
+      query(
+        settings,
+        `INSERT INTO pairings (organization_id, venue_id, screen_id, code_hash)
+         VALUES ($1, $2, $3, sha256('x'))`,
+        [a.id, a.venues[0], a.screens[0]],
+      ),
+    ).rejects.toThrow('row-level security');
+  });
+});
+
+describe('device functions', () => {
+  it('return only the documented fields', async () => {
+    const columns = async (sql: string, values: unknown[]) =>
+      Object.keys((await query({}, sql, values)).rows[0] ?? {});
+    const { bindingId, settings } = a.devices[0];
+    expect(
+      await columns('SELECT * FROM app.claim_device($1, $1)', [hash('x')]),
+    ).toEqual(['outcome', 'binding_id', 'binding_expires_at']);
+    expect(
+      await columns('SELECT app.create_challenge($1, $2) AS expires_at', [
+        bindingId,
+        hash('x'),
+      ]),
+    ).toEqual(['expires_at']);
+    expect(
+      await columns('SELECT * FROM app.issue_device_token($1, $2, 10)', [
+        bindingId,
+        hash('x'),
+      ]),
+    ).toEqual(['outcome', 'token_expires_at', 'retry_after_seconds']);
+    const token = Buffer.from(settings.device_token!, 'hex');
+    expect(
+      (await query({}, 'SELECT * FROM app.resolve_device_token($1)', [token]))
+        .rows,
+    ).toEqual([
+      {
+        organization_id: a.id,
+        venue_id: a.venues[0],
+        screen_id: a.screens[0],
+        binding_id: bindingId,
+        binding_status: 'current',
+      },
+    ]);
+    await admin.query(
+      `INSERT INTO device_challenges SELECT $1, organization_id, id,
+         now() + interval '1 minute' FROM bindings WHERE id = $2`,
+      [hash('challenge'), bindingId],
+    );
+    expect(
+      await columns('SELECT * FROM app.redeem_challenge($1, $2)', [
+        bindingId,
+        hash('challenge'),
+      ]),
+    ).toEqual(['challenge_expires_at', 'public_key', 'binding_status']);
+  });
+
+  it('for operators refuse everyone else', async () => {
+    for (const settings of [
+      {},
+      as('identity', a.administrator),
+      as('member', operator, a.id),
+      a.devices[0].settings,
+    ]) {
+      for (const sql of [
+        'SELECT * FROM app.list_device_health(NULL, NULL, NULL, 10)',
+        `SELECT * FROM app.revoke_binding('${a.devices[0].bindingId}', 'lost')`,
+      ]) {
+        await expect(query(settings, sql)).rejects.toThrow('platform operator');
+      }
+    }
+    const { rows } = await query(
+      as('identity', operator),
+      'SELECT * FROM app.list_device_health(NULL, NULL, NULL, 1)',
+    );
+    expect(Object.keys(rows[0] ?? {})).toEqual([
+      'binding_id',
+      'organization_id',
+      'screen_id',
+      'created_at',
+      'confirmed_at',
+      'last_contact_at',
+      'issued_generation',
+      'active_generation',
+      'staged_generation',
+      'highest_accepted_generation',
+      'supported_schemas',
+      'queued_events',
+      'lost_events',
+      'diagnostics',
+    ]);
   });
 });
 

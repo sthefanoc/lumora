@@ -135,7 +135,7 @@ describe('MFA claim', () => {
 });
 
 describe('every route', () => {
-  it('needs a token, except the health check', async () => {
+  it('needs a token, except the documented ones', async () => {
     const registered = service.app
       .getHttpAdapter()
       .getInstance()
@@ -169,12 +169,28 @@ describe('every route', () => {
       ['PATCH', `/groups/${id}`],
       ['DELETE', `/groups/${id}`],
       ['GET', '/audit-events'],
+      ['POST', `/screens/${id}/pairings`],
+      ['GET', `/screens/${id}/bindings`],
+      ['POST', `/bindings/${id}/confirm`],
+      ['POST', `/bindings/${id}/revoke`],
+      ['GET', '/operator/devices'],
+      ['GET', '/device/manifest'],
+      ['POST', '/device/heartbeat'],
+      ['POST', '/device/events'],
     ] as const;
-    // The health check is the only other one.
-    expect(registered).toHaveLength(routes.length + 1);
+    // The health check and three routes for devices that have no token yet.
+    const open = ['claim', 'challenges', 'tokens'];
+    expect(registered).toHaveLength(routes.length + 1 + open.length);
     for (const [method, url] of routes) {
       const response = await service.app.inject({ method, url: `/v1${url}` });
       expect([method, url, response.statusCode]).toEqual([method, url, 401]);
+    }
+    for (const name of open) {
+      const response = await service.app.inject({
+        method: 'POST',
+        url: `/v1/devices/${name}`,
+      });
+      expect([name, response.statusCode]).toEqual([name, 422]);
     }
     expect((await service.app.inject('/healthz')).json()).toEqual({
       status: 'ok',

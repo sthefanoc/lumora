@@ -32,7 +32,37 @@ describe('loadConfig', () => {
         mfaAmrValues: ['otp', 'hwk'],
       },
       consoleUrl: 'https://console.lumora.net',
+      trustedProxies: [],
+      rateLimits: {
+        claims: 10,
+        deviceAuthentication: 600,
+        deviceTokens: 10,
+        failedSignIns: 30,
+      },
     });
+  });
+
+  it('reads trusted proxies and rate limits', () => {
+    expect(
+      loadConfig({
+        ...production,
+        TRUSTED_PROXIES: '10.0.0.0/8, 2001:db8::1',
+        RATE_LIMIT_CLAIMS: '20',
+      }),
+    ).toMatchObject({
+      trustedProxies: ['10.0.0.0/8', '2001:db8::1'],
+      rateLimits: { claims: 20 },
+    });
+  });
+
+  it.each([
+    ['TRUSTED_PROXIES', 'proxy.lumora.net'],
+    ['TRUSTED_PROXIES', '0.0.0.0/0'],
+    ['TRUSTED_PROXIES', '10.0.0.0/33'],
+    ['RATE_LIMIT_CLAIMS', '0'],
+    ['RATE_LIMIT_DEVICE_TOKENS', 'none'],
+  ])('refuses %s=%s', (name, value) => {
+    expect(() => loadConfig({ ...production, [name]: value })).toThrow(name);
   });
 
   it('listens on loopback in development', () => {

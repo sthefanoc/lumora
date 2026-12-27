@@ -142,7 +142,8 @@ model Screen {
   orientation    String
   lastContactAt  DateTime? @map("last_contact_at") @db.Timestamptz(3)
   /// Highest manifest generation issued for this screen, whatever the device.
-  generation     BigInt    @default(0)
+  /// Null before the first one.
+  generation     BigInt?
   version        Int       @default(1)
   createdAt      DateTime  @default(dbgenerated("statement_timestamp()")) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime  @default(dbgenerated("statement_timestamp()")) @map("updated_at") @db.Timestamptz(3)

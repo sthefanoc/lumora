@@ -115,10 +115,11 @@ export class DeviceController {
         select: { id: true },
       });
 
-      const { generation } = await transaction.screen.findFirstOrThrow({
+      const screen = await transaction.screen.findFirstOrThrow({
         where: { organizationId, id: screenId },
         select: { generation: true },
       });
+      const issuedGeneration = Number(screen.generation ?? 0);
       const alert = (code: string, details: object) => {
         request.log.warn(
           {
@@ -127,10 +128,10 @@ export class DeviceController {
           'device alert',
         );
       };
-      if (input.highestAcceptedGeneration > generation) {
+      if (input.highestAcceptedGeneration > issuedGeneration) {
         // Never adopted from the device. An operator advances the counter.
         alert('generation_behind', {
-          issuedGeneration: Number(generation),
+          issuedGeneration,
           highestAcceptedGeneration: input.highestAcceptedGeneration,
         });
       }
