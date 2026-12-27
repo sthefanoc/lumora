@@ -53,6 +53,9 @@ importers:
       '@lumora/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@lumora/storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
       '@nestjs/common':
         specifier: 12.7.6
         version: 12.7.6(reflect-metadata@0.2.2)(rxjs@7.8.2)
@@ -74,6 +77,31 @@ importers:
       rxjs:
         specifier: 7.8.2
         version: 7.8.2
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@types/pg':
+        specifier: 8.23.1
+        version: 8.23.1
+      esbuild:
+        specifier: 0.28.2
+        version: 0.28.2
+      pg:
+        specifier: 8.23.1
+        version: 8.23.1
+
+  apps/worker:
+    dependencies:
+      '@lumora/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@lumora/db':
+        specifier: workspace:*
+        version: link:../../packages/db
+      '@lumora/storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -112,6 +140,15 @@ importers:
       prisma:
         specifier: 7.10.1
         version: 7.10.1(@types/node@22.20.8)(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@6.0.3)
+
+  packages/storage:
+    dependencies:
+      aws4fetch:
+        specifier: 1.0.20
+        version: 1.0.20
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
 
 packages:
 
@@ -936,6 +973,9 @@ packages:
   aws-ssl-profiles@1.1.2:
     resolution: {integrity: sha512-NZKeq9AfyQvEeNlN0zSYAaWrmBffJh3IELMZfRpJVWgrpEbtEpnjvzqBPf+mxoI287JohRDoa+/nsfqqiZmF6g==}
     engines: {node: '>= 6.0.0'}
+
+  aws4fetch@1.0.20:
+    resolution: {integrity: sha512-/djoAN709iY65ETD6LKCtyyEI04XIBP5xVvfmNxsEP0uJB5tyaGBztSryRr4HqMStr9R06PisQE7m9zDTXKu6g==}
 
   balanced-match@4.0.4:
     resolution: {integrity: sha512-BLrgEcRTwX2o6gGxGOCNyMvGSp35YofuYzw9h1IMTRmKqttAZZVU67bdb9Pr2vUHA8+j3i2tJfjO6C6+4myGTA==}
@@ -2817,6 +2857,8 @@ snapshots:
       fastq: 1.20.5
 
   aws-ssl-profiles@1.1.2: {}
+
+  aws4fetch@1.0.20: {}
 
   balanced-match@4.0.4: {}
 

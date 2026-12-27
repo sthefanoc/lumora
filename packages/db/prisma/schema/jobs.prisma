@@ -1,0 +1,23 @@
+/// Work for the background worker. A row is deleted when the work is done. At
+/// most one job exists for each kind and subject.
+model Job {
+  organizationId String    @map("organization_id") @db.Uuid
+  id             String    @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  kind           String
+  /// The record to work on. Its table depends on the kind.
+  subjectId      String    @map("subject_id") @db.Uuid
+  runAt          DateTime  @default(dbgenerated("statement_timestamp()")) @map("run_at") @db.Timestamptz(3)
+  /// Counted when a worker claims the job, so that a crash counts as well.
+  attempts       Int       @default(0)
+  /// Proves the current claim. The API cannot read it.
+  leaseToken     String?   @map("lease_token") @db.Uuid
+  leasedUntil    DateTime? @map("leased_until") @db.Timestamptz(3)
+  createdAt      DateTime  @default(dbgenerated("statement_timestamp()")) @map("created_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([organizationId, id])
+  @@unique([organizationId, kind, subjectId])
+  @@index([kind, runAt])
+  @@map("jobs")
+}

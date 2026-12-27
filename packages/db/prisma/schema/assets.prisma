@@ -1,0 +1,28 @@
+/// One uploaded image or clip. Its state only moves forward: `uploading`,
+/// `processing`, then `ready` or `failed`. The normalized fields are set
+/// exactly when it is ready and never change afterwards.
+model Asset {
+  organizationId String    @map("organization_id") @db.Uuid
+  id             String    @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  state          String    @default("uploading")
+  failureCode    String?   @map("failure_code")
+  sourceMimeType String    @map("source_mime_type")
+  sourceLength   Int       @map("source_length")
+  sourceDigest   String    @map("source_digest")
+  /// Null when the usage rights have no end.
+  rightsExpireAt DateTime? @map("rights_expire_at") @db.Timestamptz(3)
+  digest         String?
+  byteLength     Int?      @map("byte_length")
+  mimeType       String?   @map("mime_type")
+  width          Int?
+  height         Int?
+  durationMs     Int?      @map("duration_ms")
+  createdAt      DateTime  @default(dbgenerated("statement_timestamp()")) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime  @default(dbgenerated("statement_timestamp()")) @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([organizationId, id])
+  @@index([organizationId, digest])
+  @@map("assets")
+}
