@@ -17,3 +17,4 @@ Short records that resolve a gap or contradiction in the specification. Each tak
 | [0011](0011-acceptance-evidence-levels.md) | Acceptance evidence levels |
 | [0012](0012-manifest-format-and-signing-keys.md) | Manifest format and signing keys |
 | [0013](0013-upload-processing-and-digests.md) | Upload processing and digests |
+| [0014](0014-agent-and-renderer-interface.md) | Agent and renderer interface |

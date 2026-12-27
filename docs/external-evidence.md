@@ -32,13 +32,14 @@ This register lists every gate that software work cannot satisfy. All entries ar
 | E-M0-04 | Approved pilot brief | Owner and venue manager | The [pilot brief](field/pilot-brief.md) is signed | M0 |
 | E-M0-05 | Rights-cleared sample assets | Asset owners; project owner for project-made assets | Each file in the [asset register](field/asset-register.md) has a source, licence and approval | M0 |
 | E-M0-06 | Named maintenance contact | Venue manager and maintenance company | The contact confirms the role; details are held privately | M0 |
-| E-M0-07 | Lab equipment in hand | Owner or lab operator | The [lab inventory](field/lab-inventory.md) is checked against physical items | M0, M1; T01–T03, T07 |
+| E-M0-07 | Lab inventory defined | Owner or lab operator | The [lab inventory](field/lab-inventory.md) names each item, model and source, and states which are in hand | M0 |
 | E-M0-08 | Default branch and protection confirmed | Repository administrator | The effective settings for `staging` and `production` are recorded | M0 promotion and every later one |
 
 ## M1 — Standalone player
 
 | ID | Evidence | Supplier | Unblocks when | Blocks |
 | --- | --- | --- | --- | --- |
+| E-M1-00 | Lab equipment in hand | Owner or lab operator | Every inventory item is physically checked | M1; T01–T03, T07 |
 | E-M1-01 | Candidate image runs on the baseline Pi, monitor and RTC | Lab operator | Hardware decoding, temperature, rotation and watchdog recovery are recorded for the exact build | M1 |
 | E-M1-02 | T01 on the Pi in four languages | Lab operator | Every run passes and is recorded | M1; T01 |
 | E-M1-03 | T02 on the Pi in four languages | Lab operator | Each language completes 72 h disconnected and the expiry checks | M1; T02 |
@@ -50,7 +51,7 @@ This register lists every gate that software work cannot satisfy. All entries ar
 | --- | --- | --- | --- | --- |
 | E-M2-01 | A venue editor publishes, corrects and withdraws a notice alone on one of two Pi devices | Venue editor, lab operator | An observer records the session without helping | M2 |
 | E-M2-02 | Hosting accounts, domain, TLS, managed secrets, object storage and an OIDC issuer with MFA; approved spending | Owner | Separate staging and production environments exist and the deployed checks pass | M2 deployment; E-M2-01, E-M2-03, M3 |
-| E-M2-03 | Restore of the deployed environment | Operator with E-M2-02 | A timed isolated restore shows at most 24 h loss and 4 h recovery | M2; T07 |
+| E-M2-03 | Restore of the deployed environment | Operator with E-M2-02 | A timed isolated restore shows at most 24 h loss and 4 h recovery | M2; T07. Afterwards repeat every quarter. |
 | E-M2-04 | Failed software update on a Pi | Lab operator | The prior signed build returns and reads current state | M2; T07 |
 | E-M2-05 | LGPD responsibilities, purposes, retention, vendor agreements and deletion process | Owner and qualified counsel | A written review is approved | Launch at a venue, M3 |
 
@@ -59,7 +60,7 @@ This register lists every gate that software work cannot satisfy. All entries ar
 | ID | Evidence | Supplier | Unblocks when | Blocks |
 | --- | --- | --- | --- | --- |
 | E-M3-01 | Separate licences for weather, headlines, FX, and equities and indices, covering public display, caching, geography, attribution and deletion | Data providers, owner | Terms and credentials are recorded and the real feed is checked. A source without a licence stays off. | Each source; M3 connected content |
-| E-M3-02 | Lobby installation approval and commissioning | Venue, qualified installer | The survey, approvals and commissioning record are complete | M3; T09, T10 |
+| E-M3-02 | Lobby installation approval and commissioning | Venue, qualified installer | The survey, approvals, network isolation check, witnessed offline recovery, accepted configuration and removal procedure are recorded | M3; T09, T10 |
 | E-M3-03 | Seven stable lobby days | Field lead | Seven consecutive days are recorded without an unresolved fault | Cabin installation |
 | E-M3-04 | Cabin installation approval | Building, elevator maintainer, qualified professionals | Written approval covers data path, power, load, fire rules and mounting | Cabin; T09, T10 |
 | E-M3-05 | T09 field measurements and the agreed site deadline | Field lead, venue | 100 lobby publications and 20 full trips meet the pass conditions | M3; T09 |
@@ -67,6 +68,7 @@ This register lists every gate that software work cannot satisfy. All entries ar
 | E-M3-07 | Supervised advertiser trial | Advertiser, venue | Creative and venue approval are recorded, with weekly support, complaint, data and cost figures | M3 |
 | E-M3-08 | Venue sign-off, support plan and paid rollout decision | Venue, owner | All three are dated and signed | M3 |
 | E-M3-09 | Reading distance check at the installed screens | Field lead | Text is legible from the farthest standing position | M3 |
+| E-M3-10 | Contact gap decision | Field lead, venue, owner | Measured gaps are compared with required delivery times, and the parties keep the service, change connectivity or limit it to scheduled content | M3 |
 
 ## M4 — Commercial operations
 
@@ -88,4 +90,4 @@ This register lists every gate that software work cannot satisfy. All entries ar
 
 ## Order of work
 
-Request E-M0-03, E-M0-07 and E-M2-02 first. Hardware unblocks T01–T03 and T07, and hosting unblocks the M2 exit. Building approvals and data licences depend on third parties, so start E-M3-01 and E-M3-04 early. The field sequence takes at least 37 days if the cabin starts right after seven stable lobby days and then completes 30 days.
+Request E-M0-03, E-M1-00 and E-M2-02 first. Hardware unblocks T01–T03 and T07, and hosting unblocks the M2 exit. Building approvals and data licences depend on third parties, so start E-M3-01 and E-M3-04 early. The field sequence takes at least 37 days if the cabin starts right after seven stable lobby days and then completes 30 days.

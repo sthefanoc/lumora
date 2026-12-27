@@ -59,7 +59,7 @@ Rows marked **(not)** contain a negative requirement.
 | R-AGENT-13 | S Lab, R M1 | The Pi image build is reproducible from pinned, checksummed OS, Chromium and Node versions; **(not)** no identity or secret is in the image | CI, Exit | M1 | S H |
 | R-AGENT-14 | R M1 | A local importer loads a signed fixture without a cloud service | T01 | M1 | S |
 | R-AGENT-15 | S Lab | Portrait rotation, unprivileged automatic login, no blanking, time synchronization and bounded logs are configured | T01, Exit | M1 | S H |
-| R-AGENT-16 | A Sync 5, ADR 0004 | Clock trust follows the defined RTC, floor and synchronization rule, including a saved system time without an RTC | T01, CI | M1 | S H |
+| R-AGENT-16 | A Sync 5, ADR 0004 | Clock trust follows the defined RTC, floor and synchronization rule, including 72 h of offline drift with reboots and a saved system time without an RTC | T01, T02, CI | M1 | S H |
 
 ## Languages and accessibility
 
@@ -83,7 +83,7 @@ Rows marked **(not)** contain a negative requirement.
 | R-SEC-01 | A Persistence | Every tenant key and foreign key includes the organization; row policies use validated membership and a non-owner role | T04 | M2 | S |
 | R-SEC-02 | T T04 | **(not)** No tenant can read another's drafts, media, exports or device state through API, storage or jobs; the result is 404 | T04 | M2 | S |
 | R-SEC-03 | D Access | Administrator and editor permissions match the access table; **(not)** an editor cannot approve campaigns or change membership | CI, T04 | M2 | S |
-| R-SEC-04 | A HTTP | People sign in with OIDC; administrator actions require MFA | CI, deployed check | M2 | S X |
+| R-SEC-04 | A HTTP, ADR 0007 | People sign in with OIDC; administrator and operator actions require MFA | CI, deployed check | M2 | S X |
 | R-SEC-05 | D Access | Operator access to tenant content needs a time-limited, audited grant | T04 | M2 | S |
 | R-SEC-06 | A HTTP | A pairing code is random, single-use and valid for 10 min; replay and simultaneous claims fail | T04 | M2 | S |
 | R-SEC-07 | A HTTP | A device creates its own key; an administrator confirms its fingerprint before it receives a token | T04 | M2 | S |
@@ -98,6 +98,7 @@ Rows marked **(not)** contain a negative requirement.
 | R-SEC-16 | A Sync 5, S Production | Offline exposure after withdrawal or revocation is shown and documented | T05, CI | M2 | S |
 | R-SEC-17 | A Persistence | A screen has at most one current binding and survives device replacement | CI, T04 | M2 | S |
 | R-SEC-18 | D Access, ADR 0007 | **(not)** An editor cannot reach an unassigned venue of the same organization, also when only row policies protect it | T04 | M2 | S |
+| R-SEC-19 | ADR 0007 | Work before or across tenants uses only the listed restricted functions; **(not)** no role bypasses row policies | CI, T04 | M2 | S |
 
 ## Venues, media and publishing
 
@@ -136,7 +137,7 @@ Rows marked **(not)** contain a negative requirement.
 | R-SYNC-07 | ADR 0008 | Events lost with a revoked device mark reporting incomplete and are never charged | CI | M2 | S |
 | R-OPS-01 | S Production | Contact is stale after three missed heartbeats; intermittent sites alert after their agreed gap | CI | M2 | S |
 | R-OPS-02 | S Production | Stalled rendering, low storage, thermal throttling and repeated failure raise alerts with a response guide | CI | M2 | S |
-| R-OPS-03 | S Production, T T07 | Encrypted daily backups and object versions restore in isolation with at most 24 h loss and 4 h recovery; players accept the next generation | T07 | M2 | S X |
+| R-OPS-03 | S Production, T T07 | Encrypted daily backups and object versions restore in isolation with at most 24 h loss and 4 h recovery; players accept the next generation and reporting for the lost window is marked incomplete | T07 | M2 | S X |
 | R-OPS-04 | S Production, T T07 | A failed update returns to the prior signed build, which reads current state | T07 | M2 | S H |
 | R-OPS-05 | S Production | Software releases are signed, immutable and separate from content | T07 | M2 | S |
 | R-OPS-06 | S Production | Database migrations are backward compatible and tested in CI | CI, T07 | M2 | S |
@@ -146,13 +147,14 @@ Rows marked **(not)** contain a negative requirement.
 | R-OPS-10 | O Definition of done | A new operator can install, configure, update, monitor, restore and troubleshoot from the documentation | Audit | M5 | S |
 | R-OPS-11 | O Cross-cutting | **(not)** No demo credentials, dummy success, hidden skipped test or unlabeled simulator in production paths | Review | All | S |
 | R-OPS-12 | S Production | CI runs formatting, types, unit, migration and contract tests on every pull request | CI | M0, M2 | S |
+| R-OPS-13 | S Production | An isolated restore is practiced every quarter with recovery time and discrepancies recorded | Procedure rehearsed in CI, dated record | M2 | S X |
 
 ## Connected content and pilot
 
 | ID | Source | Requirement | Acceptance | M | Evidence |
 | --- | --- | --- | --- | --- | --- |
 | R-FEED-01 | D Data | Weather, headlines and market data refresh within 30, 15 and 5 min and hide after 2 h, 2 h and 15 min source age, or sooner if the provider requires | T08 | M3 | S |
-| R-FEED-02 | D Data | Attribution, observation time, currency, exchange and delay are shown; **(not)** data is never described as live | T08 | M3 | S |
+| R-FEED-02 | D Data, ADR 0012 | Attribution, provider observation time, currency, exchange and delay are shown; **(not)** fetch time never replaces observation time and data is never described as live | T08 | M3 | S |
 | R-FEED-03 | T T08 | Timeout, malformed data, quota exhaustion and rights expiry hide the widget on time while notices continue | T08 | M3 | S |
 | R-FEED-04 | D Data | **(not)** A source without a recorded licence cannot be enabled | CI, T08 | M3 | S X |
 | R-FEED-05 | A Sync 2 | A feed change does not download video again or restart playback | CI | M3 | S |
@@ -164,6 +166,9 @@ Rows marked **(not)** contain a negative requirement.
 | R-PILOT-05 | R M3 | An advertiser trial has venue approval; support time, complaints, data use and replacement cost are recorded weekly | Exit | M3 | F X |
 | R-PILOT-06 | R M3 exit | Venue sign-off, a support plan and a paid rollout decision are recorded | Exit | M3 | X |
 | R-PILOT-07 | S Survey | **(not)** Installation is approved, never connects to elevator controls and is open only to authorized maintainers | Exit | M3 | F X |
+| R-PILOT-08 | S Survey | **(not)** The venue network allows only outbound HTTPS, trusted DNS and time service, and blocks inbound management | Site check | M3 | S F |
+| R-PILOT-09 | S Survey | Commissioning pairs the device, confirms fingerprint and label, publishes a test notice and witnesses recovery after disconnection; the accepted configuration and removal procedure are recorded | Exit | M3 | S F |
+| R-PILOT-10 | R M3 | Contact gaps are compared with required delivery times; if they are too long, connectivity is changed or the service is limited to scheduled content | T09, Exit | M3 | S F X |
 
 ## Commercial operations
 

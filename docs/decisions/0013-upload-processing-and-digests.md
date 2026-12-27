@@ -6,6 +6,7 @@
 
 - `sourceDigest` is the SHA-256 digest and `sourceLength` the byte length that the client declares. The upload URL signs both, so storage refuses other content. The worker checks them again.
 - `digest` is the digest of the normalized file. Only this value appears in manifests, events and device downloads.
+- The upload request also states when the usage rights end, or `null` when they have no end. A changed date needs a new upload.
 - An upload URL lasts 15 minutes and accepts at most 100 MiB.
 - Deduplication happens only inside one organization. The API never reveals that another organization has the same digest.
 - The source is deleted when processing ends. Normalized files are never replaced.

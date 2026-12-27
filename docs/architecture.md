@@ -17,11 +17,11 @@ flowchart LR
 
 Start with a TypeScript workspace. Place the console, API, worker, player agent and renderer under apps and share versioned contracts and preview components under packages. Use Prisma migrations, PostgreSQL jobs with leases and a transactional outbox. A modular monolith keeps publishing and authorization in one transaction. Introduce a broker only if measured queue delay or load justifies it.
 
-Run the renderer on a loopback-only origin with a restrictive content security policy. Serve verified files by digest. Restrict host and origin, disable navigation and expose no management credentials to JavaScript. The agent owns scheduling, local persistence and all outbound network calls.
+Run the renderer on a loopback-only origin with a restrictive content security policy. Serve verified files by digest. Restrict host and origin, disable navigation and expose no management credentials to JavaScript. The agent owns scheduling, local persistence and all outbound network calls. [Decision 0014](decisions/0014-agent-and-renderer-interface.md) defines the interface between them.
 
 ## Persistence
 
-Use UUIDs and UTC timestamps. Include organization_id in every tenant key and foreign key. Enforce row-level policies with transaction-scoped membership and a non-owner runtime role. Never trust a client-supplied organization without validating membership. Limit editors to assigned venues in the same policies. [Decision 0007](decisions/0007-human-sessions-and-tenant-access.md) defines the member, device, worker and operator contexts.
+Use UUIDs and UTC timestamps. Include organization_id in every tenant key and foreign key. Enforce row-level policies with transaction-scoped membership and a non-owner runtime role. Never trust a client-supplied organization without validating membership. Limit editors to assigned venues in the same policies. [Decision 0007](decisions/0007-human-sessions-and-tenant-access.md) defines the database contexts and the few restricted functions outside them.
 
 | Records | Essential fields and invariants |
 | --- | --- |
@@ -45,7 +45,8 @@ Requests by people name their organization in the X-Organization-Id header. List
 | Method and path | Request → result |
 | --- | --- |
 | GET, PATCH /me | Memberships and console language → updated user |
-| POST /organizations | Operator only. Name → 201 organization and first administrator invitation |
+| GET, POST /organizations | Operator only. Name → 201 organization and first administrator invitation |
+| GET /operator/devices | Operator only. Device health by organization and screen ID, without tenant content |
 | GET, POST /memberships | Role and venues → 201 membership and single-use invitation link |
 | PATCH, DELETE /memberships/{id} | Role or venues, or removal → effective on the next request |
 | POST /invitations/accept | Invitation token → membership of the signed-in user |
@@ -61,9 +62,9 @@ Requests by people name their organization in the X-Organization-Id header. List
 | POST /devices/claim | Code and public key → binding ID, pending admin fingerprint confirmation |
 | GET /screens/{id}/bindings | Current, pending and revoked bindings with fingerprints |
 | POST /bindings/{id}/confirm | Fingerprint → current binding, previous one revoked |
-| POST /bindings/{id}/revoke | Reason → revoked binding |
+| POST /bindings/{id}/revoke | Administrator or operator. Reason → revoked binding |
 | POST /devices/challenges, POST /devices/tokens | Binding ID → one-use nonce, then signed nonce → 15-minute token |
-| POST /assets | Type, source length and source digest → asset ID and constrained upload URL. Storage completion triggers inspection. |
+| POST /assets | Type, source length, source digest and rights expiry or null → asset ID and constrained upload URL. Storage completion triggers inspection. |
 | GET /assets, GET /assets/{id} | Processing state, normalized digest or failure code |
 | GET, POST /notices, GET, POST /campaigns | Draft fields → revision ID and ETag |
 | GET, PATCH /notices/{id}, GET, PATCH /campaigns/{id} | Draft fields and If-Match → new revision ID and ETag |

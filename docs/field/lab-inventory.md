@@ -2,7 +2,7 @@
 
 > **NOT COMPLETED.** This is a blank template. It contains no findings, quotes or approvals. Fill in a copy in controlled storage, not in this repository, when it contains personal or commercial data.
 
-The equipment comes from the [lab baseline](../setup.md#lab-baseline). Quantities cover one device and its spare. The last four columns need a physical check.
+The equipment comes from the [lab baseline](../setup.md#lab-baseline). Quantities cover one device and its spare. Fill in the model and source to define the inventory for M0. The last two columns need a physical check before M1 hardware tests.
 
 | Item | Quantity | Model and revision | Serial or asset tag | In hand? | Checked by and date |
 | --- | --- | --- | --- | --- | --- |

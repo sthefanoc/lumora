@@ -31,8 +31,11 @@ lumora-device-auth-v1
 | Request | Limit |
 | --- | --- |
 | Pairing claims | 10 per minute per source address |
-| Challenges and tokens | 10 per minute per binding and 600 per minute per source address |
+| Challenges and token requests | 600 per minute per source address |
+| Tokens issued after a valid signature | 10 per minute per binding |
 | Failed human authentication | 30 per minute per source address |
+
+No limit counts unauthenticated requests against a binding, and a new challenge does not cancel an earlier one. Knowing a binding ID is therefore not enough to block that device.
 
 **Revocation.**
 

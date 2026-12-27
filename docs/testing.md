@@ -25,6 +25,7 @@ These inputs make the cases repeatable. They do not change a pass condition. [De
 
 | Case | Inputs |
 | --- | --- |
+| T02 | Reboot the player offline several times during the 72 hours. Record the offset between its clock and true time at the start and end. |
 | T07 | Use the deployed pilot data or a seeded set of 2 organizations, 20 screens, 1 million playback events and 5 GiB of media, whichever is larger. Recovery time runs from the declared loss of database and storage until writes are open and a player activates a new generation. Data loss is the time between the last recovered commit and the declared loss. Include a player whose accepted generation is newer than the backup. |
 | T09 | A stable connection has a round trip of at most 100 ms, packet loss of at most 1%, at least 10 Mbit/s down and no interruption during the run. Record the measurements. Time each publication from the 202 response to the player's activation commit, with both clocks synchronized. The site deadline is the value agreed in the pilot brief before the trips. Without it the case cannot pass. |
 | T11 | Use a synthetic media contract at BRL 1.50 for each completed play, a 20% venue share and no tax. The expected statement is BRL 15.00 gross, BRL 3.00 venue share and zero for the two interruptions. |

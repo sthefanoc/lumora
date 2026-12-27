@@ -8,7 +8,7 @@
 - The service renews a lease as soon as 84 hours or less remain, instead of once a day. Daily renewal would leave exactly 72 hours in the worst case.
 - `end` on an item is its exclusive end, reduced to its rights expiry where that is earlier. The compiler does not shorten it to the lease.
 - An item can appear only while `start <= now < min(end, validUntil)`.
-- The compiler includes every approved item that overlaps the lease. Items that start after it enter through a later renewal.
+- The compiler includes every publishable item that overlaps the lease. Items that start after it enter through a later renewal.
 - An offline player shows the neutral slate at lease expiry even when an item has time left. The console says so when an item outlasts the lease.
 - A stored object is kept until 24 hours after the last lease that references it, then becomes eligible for deletion.
 

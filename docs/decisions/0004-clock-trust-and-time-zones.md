@@ -5,14 +5,18 @@
 **Decision.**
 
 - Time is trusted when either condition holds:
-  1. The operating system reports time-service synchronization since this boot.
-  2. The hardware RTC is present, does not report lost power, is within two seconds of the system clock and is not earlier than the floor.
-- The floor is the latest of the software build time, the last trusted time saved on disk and the active manifest's `issuedAt`. While time is trusted, the player saves it every 60 seconds.
-- Condition 2 reads the RTC device itself. The system clock alone is not enough, because the operating system can restore a plausible saved time at boot without an RTC. If the driver cannot report lost power, the other checks still apply.
-- The rule runs at start, once a minute, and when the wall clock moves more than two seconds against the monotonic clock. A failed check shows the neutral slate within one second.
-- After a failed check, only condition 1 restores trust during the same boot.
+  1. The operating system reports time-service synchronization since this boot. Losing the network later does not end this.
+  2. The hardware RTC is present, does not report lost power, is no more than 120 seconds before the last trusted time and differs from the system clock by at most 120 seconds.
+- The last trusted time is the latest of the software build time, the active manifest's `issuedAt` and the time the player saves every 60 seconds while time is trusted. Synchronization replaces the saved value, also with an earlier one.
+- The 120 seconds are the drift budget. They cover a full 96-hour lease at a relative drift of about 340 ppm, far above the few tens of ppm expected from the lab hardware.
+- The image sets the system clock from the RTC before the agent starts. Condition 2 still reads the RTC device itself, because the operating system can restore a plausible saved time without an RTC. If the driver cannot report lost power, the other checks still apply.
+- The rule runs when the agent starts. While the agent runs, slow drift never ends trust. Only a jump does: the player compares the wall clock with the monotonic clock every second, and runs the rule again if they moved apart by more than two seconds since the previous comparison.
+- A failed rule shows the neutral slate within one second. The rule then runs again once a minute until it passes.
+- The schedule clock never runs backwards after a reboot. If the RTC is behind the last trusted time but within the budget, scheduling starts from the last trusted time, so an item that ended before the saved time does not return.
+- A time that is implausibly far ahead needs no separate limit. It passes the lease end and shows the slate. The next synchronization corrects the saved value.
 - The heartbeat response carries server time. A difference above 60 seconds raises an alert but never sets the clock or changes trust, so a server fault cannot blank the fleet.
-- An RTC that jumped forward cannot be detected offline. It only makes content expire early.
+- Limits of one second in the test sheet are measured against the player's clock. Its offset from true time is recorded beside the result, because offline drift is a hardware property.
+- Automated tests boot offline, then run 72 simulated hours with drift of +300 and −300 ppm and several reboots. Playback must continue throughout. Other tests cover a missing RTC with a plausible system time, a reset RTC and a sudden jump.
 - The API accepts instants with `Z` or a numeric offset and stores UTC. A time without an offset returns 422.
 - The console converts local input using the venue zone. For a repeated local time it asks which offset applies. It rejects a local time that the zone skips.
 - Changing a venue's zone does not move published instants. The console warns and lists affected notices.

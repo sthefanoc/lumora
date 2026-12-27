@@ -55,6 +55,11 @@ All fields are required. `null` is allowed only where stated.
 - The API rejects a violation with 422 and `markup_not_allowed` or `control_character_not_allowed` when a draft is saved. Console and API share this check through the draft schema in `packages/contracts`.
 - The manifest schema does not repeat it. A stricter player rule would discard a whole signed schedule because of one item. The player always renders text as plain text, which is the security control.
 
+### Text overflow
+
+- `packages/display` provides one pure function that breaks lines with the bundled font's widths and reports whether a notice fits its normal, unexpanded region. The renderer uses the same font and line breaks.
+- The console calls it while the editor types. The API calls it when a draft is saved and is authoritative. It rejects overflow with 422 and `text_overflow`.
+
 ### Complete example
 
 ```json
@@ -108,7 +113,9 @@ All fields are required. `null` is allowed only where stated.
       "feed": "equities",
       "source": "synthetic-quotes",
       "attribution": "Synthetic data, not a market source",
-      "observedAt": "2027-04-01T11:58:00Z",
+      "observedAt": "2027-04-01T11:43:00Z",
+      "fetchedAt": "2027-04-01T11:59:00Z",
+      "delayMinutes": 15,
       "expiry": "2027-04-01T12:13:00Z",
       "values": [
         {
@@ -117,8 +124,7 @@ All fields are required. `null` is allowed only where stated.
           "exchange": "Example Exchange",
           "currency": "BRL",
           "value": "12.34",
-          "changePercent": "-0.50",
-          "delayMinutes": 15
+          "changePercent": "-0.50"
         }
       ]
     }
@@ -128,19 +134,24 @@ All fields are required. `null` is allowed only where stated.
 
 ## Feed items
 
-Every feed item has a stable `id`, `feed`, `source` (an internal identifier), `attribution` (display text of 1 to 80 characters), `observedAt`, `expiry` and a non-empty `values` array. A feed appears while `now < expiry`. `observedAt` is the oldest observation among the values, and `expiry` follows it by at most the limit below.
+Every feed item has a stable `id`, `feed`, `source` (an internal identifier), `attribution` (display text of 1 to 80 characters), `observedAt`, `fetchedAt`, `delayMinutes`, `expiry` and a non-empty `values` array. A feed appears while `now < expiry`.
+
+- `observedAt` is the time the provider states for the data: the market time of the oldest quote, the weather observation time or the provider's last update of the headline list. The player displays it. A source that states no such time cannot be enabled.
+- `fetchedAt` is when the server received the data. It is kept for diagnosis. It is never displayed as the observation time and never extends `expiry`.
+- `delayMinutes` is the delay that the licence discloses, 0 when there is none. The player displays a delay above 0. Values with different delays go into separate items.
+- Source age, as used by the [display rules](../design.md#data-widgets-and-interaction), starts when the provider released the data: `observedAt` plus `delayMinutes`. Therefore `expiry` is at most `observedAt` plus `delayMinutes` plus the limit below. A feed that stops updating still disappears on time, even when requests succeed.
 
 | `feed` | Limit | Maximum values | Fields of each value |
 | --- | --- | --- | --- |
 | `weather` | 2 h | 1 | `location`, `temperatureCelsius`, `highCelsius` and `lowCelsius` (numbers, the last two may be `null`), `condition` |
 | `headlines` | 2 h | 5 | `text` of 1 to 120 characters, `language` (BCP 47), `publishedAt` |
-| `fx` | 15 min | 6 | `base` and `quote` (ISO 4217), `value`, `changePercent`, `delayMinutes` |
-| `equities` | 15 min | 6 | `symbol`, `name`, `exchange`, `currency` (ISO 4217), `value`, `changePercent`, `delayMinutes` |
-| `indices` | 15 min | 6 | `symbol`, `name`, `exchange`, `value`, `changePercent`, `delayMinutes` |
+| `fx` | 15 min | 6 | `base` and `quote` (ISO 4217), `value`, `changePercent` |
+| `equities` | 15 min | 6 | `symbol`, `name`, `exchange`, `currency` (ISO 4217), `value`, `changePercent` |
+| `indices` | 15 min | 6 | `symbol`, `name`, `exchange`, `value`, `changePercent` |
 
 - `condition` is `clear`, `partly-cloudy`, `cloudy`, `fog`, `rain`, `thunderstorm` or `snow`. The player translates it.
 - `value` and `changePercent` are decimal strings, so no precision is lost. `changePercent` may be `null`. The player derives the translated direction word from its sign.
-- `delayMinutes` is a non-negative integer. Zero is never displayed as live data.
+- `delayMinutes` is a non-negative integer. A value of 0 is never described as live data.
 - `location`, `symbol`, `name` and `exchange` are display text of 1 to 40 characters.
 
 ## Compatibility
@@ -152,6 +163,6 @@ Every feed item has a stable `id`, `feed`, `source` (an internal identifier), `a
 ## Keys
 
 - The manifest key and the software release key are different. Private keys stay in managed secret storage.
-- For a planned rotation, a software release adds the new public key. Signing switches after every active player reports that release. A later release removes the old key.
+- For a planned rotation, a software release adds the new public key. Signing switches after every active player reports that release. A later release removes the old key, but not before the last lease signed with it has ended, at least 96 hours after the switch.
 - Each release pins an active key and a standby key whose private half is stored separately. After a compromise, sign with the standby key and ship a release that removes the compromised one.
 - When a release removes a key, stored sets signed by it are no longer valid. The player shows the slate until it receives a new manifest. Offline players stay exposed until they update. The incident record states this window.
