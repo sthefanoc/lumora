@@ -6,6 +6,7 @@ import { SimulatedPlayer } from './testing/player.ts';
 import {
   BINDING,
   fillDisk,
+  fullDiskError,
   HOUR,
   manifestWith,
   mediaItem,
@@ -403,6 +404,99 @@ describe('faults of the renderer and media', () => {
     const event = player.journal.pending(10).at(-1);
     expect(event).toMatchObject({ eventId: playId, outcome: 'interrupted' });
     expect(event?.playedMs).toBeLessThanOrEqual(afterMs + 500);
+  });
+});
+
+describe('evidence after a crash', () => {
+  // `restart` does not stop the player first, like a crash.
+  const gapsOf = (player: SimulatedPlayer) => player.journal.gaps();
+
+  it('flags plays that a full disk refused, once it has space', async () => {
+    const player = await start(playlist);
+    player.run(90 * SECOND);
+    const release = fillDisk(player.content.store);
+    player.run(40 * SECOND);
+    release();
+    await player.restart();
+    // An outcome at 60 seconds moves the saving of the clock to the next one.
+    const gap = { fromMs: START + 61 * SECOND, toMs: START + 130 * SECOND };
+    expect(gapsOf(player)).toEqual([gap]);
+    expect(player.logged).toContain('reporting-incomplete');
+
+    player.run(MINUTE);
+    await player.restart();
+    expect(gapsOf(player)).toEqual([gap]);
+  });
+
+  it('flags them when the disk stays full over a restart', async () => {
+    const player = await start(playlist);
+    const release = fillDisk(player.content.store);
+    player.run(30 * SECOND);
+    await player.restart();
+    player.run(30 * SECOND);
+    expect(gapsOf(player)).toEqual([]);
+    release();
+    await player.restart();
+    expect(gapsOf(player)).toEqual([{ fromMs: START, toMs: START + MINUTE }]);
+  });
+
+  it('flags them after a disk that refused even the mark', async () => {
+    const player = await start(playlist);
+    const { store } = player.content;
+    const release = fillDisk(store);
+    store.markJournalCurrent = () => {
+      throw fullDiskError();
+    };
+    player.run(2 * MINUTE);
+    release();
+    Reflect.deleteProperty(store, 'markJournalCurrent');
+    await player.restart();
+    expect(gapsOf(player)).toEqual([
+      { fromMs: START, toMs: START + 2 * MINUTE },
+    ]);
+  });
+
+  it('waits for trusted time', async () => {
+    const player = await start(playlist);
+    const release = fillDisk(player.content.store);
+    player.run(30 * SECOND);
+    release();
+    const { rtc } = player.clock;
+    player.clock.rtc = null;
+    await player.reboot();
+    player.run(SECOND);
+    expect(gapsOf(player)).toEqual([]);
+    // A normal stop in the meantime must not hide it.
+    player.player.stop();
+    await player.restart();
+    player.clock.synchronize(rtc! + HOUR);
+    player.run(SECOND);
+    expect(gapsOf(player)).toMatchObject([{ fromMs: START }]);
+  });
+
+  it('flags events that a normal stop could not save', async () => {
+    const player = await start(playlist);
+    const release = fillDisk(player.content.store);
+    player.run(30 * SECOND);
+    player.player.stop();
+    release();
+    await player.restart();
+    expect(gapsOf(player)).toHaveLength(1);
+  });
+
+  it('flags nothing when the journal was complete', async () => {
+    const player = await start(playlist);
+    player.run(59 * SECOND);
+    await player.reboot();
+    const release = fillDisk(player.content.store);
+    player.run(30 * SECOND);
+    release();
+    player.run(SECOND);
+    await player.restart();
+    player.player.stop();
+    await player.reboot(24 * HOUR);
+    player.run(SECOND);
+    expect(gapsOf(player)).toEqual([]);
   });
 });
 

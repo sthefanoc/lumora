@@ -69,7 +69,7 @@ Playback depends on reading the active set, not on writing. The log and the data
 | `storage-unavailable` | The disk is read-only or reports errors | Keeps playing |
 | `storage-damaged` | The file is not an intact database | Slate |
 | `storage-unsupported` | A newer release wrote the database | Slate |
-| `history-lost` | The database is empty or missing on a provisioned player | Slate |
+| `history-lost` | The database of a provisioned player is missing or empty, or holds no accepted generation although media was imported | Slate |
 
 - **The first three** can pass. Outcomes, problems and the trusted time wait in memory and are written when the disk accepts them. If the agent cannot open the database at all when it starts, it shows the slate and tries again every second. On a full or read-only disk it can usually still read the stored set. An import can get `storage-busy` in that time.
 - **The last three** need support, because the highest accepted generation is lost or cannot be read. Remove the data directory and provision the player again. The agent never does this by itself.
@@ -94,7 +94,11 @@ The file `provisioned` in the data directory tells an empty database from a new 
 
 - Each play is one event with event ID, binding, revision, start, played time and outcome. It is stored when the play opens, so a crash leaves an interrupted play and not a gap.
 - Events stay until they are acknowledged, for at most seven days and 604,800 events. What is dropped is counted, with the time range it covers. A count above zero means that reporting is incomplete.
-- Outcomes that cannot be written wait in memory, at most 10,000. Beyond that the oldest count as lost. If the agent stops first, the waiting ones are lost: a normal stop logs `events-lost` with their number, but a crash or power cut cannot count them. The recorded storage failure shows that this was possible.
+- Outcomes that cannot be written wait in memory, at most 10,000. Beyond that the oldest count as lost. If the agent stops first, the waiting ones are lost: a normal stop logs `events-lost` with their number, but a crash or power cut cannot count them.
+- After such an end the next run records a gap in the database and logs `reporting-incomplete`. A gap is a time range in which plays may be missing. It starts at the last saved time and ends at the first trusted time of the next run. It is recorded as soon as the disk accepts writes and time is trusted. Reporting is complete only if there is neither a loss count nor a gap. Two signs lead to a gap:
+  - The file `journal-current` is missing. The agent removes it at the first event that cannot be written, which a full disk allows, and creates it again when everything is saved.
+  - The agent did not stop normally, and its last saved time is more than 90 seconds before the next start. While the disk works, that time is saved every minute. This covers a read-only or failing disk, where the file cannot be removed.
+- The second sign has two limits. A healthy player that loses power for longer than that also gets a gap, because the agent cannot tell the cases apart. If a read-only or failing disk recovers and the agent starts again within 90 seconds of the last saved time, a loss in that time is not noticed.
 - A `completed` outcome must report the full duration, and that time must have passed. Otherwise the agent answers 400 and records `interrupted`.
 - Media that failed is left out for one minute. Otherwise a playlist without a working file would fail many times a second.
 - The 35-day progress journal of [decision 0010](decisions/0010-availability-evidence-and-retention.md) belongs to task M3-02 and does not exist yet.

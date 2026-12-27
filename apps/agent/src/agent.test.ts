@@ -227,6 +227,14 @@ describe('storage faults at start', () => {
   it.each([
     ['deleted', (path: string) => rmSync(path)],
     ['emptied', (path: string) => writeFileSync(path, '')],
+    [
+      'returned to a state before the first import',
+      (path: string) => {
+        const other = new DatabaseSync(path);
+        other.exec('DELETE FROM accepted');
+        other.close();
+      },
+    ],
   ])('notices that the database was %s', async (_, damage) => {
     const { path, environment, load, database } = await provision();
     damage(database);
