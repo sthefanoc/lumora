@@ -7,6 +7,7 @@ import {
   labKey,
   LOCALES,
   noticesOf,
+  QUOTES_MS,
   signSchedule,
   T02,
 } from './schedules.ts';
@@ -28,6 +29,26 @@ describe.each(LOCALES)('kitSchedules in %s', (locale) => {
       expect(payload.generation).toBe(5 + index);
       expect(payload.locale).toBe(locale);
     });
+  });
+
+  it('shows 18 quotes for the measurement of the CPU', () => {
+    const { payload } = kitSchedules('quotes', options(locale)).get(
+      'schedule',
+    )!;
+    const at = (ms: number) =>
+      evaluateSchedule(payload, startMs + ms, {
+        open: null,
+        after: null,
+        nextPlayId: 'f0000000-0000-4000-8000-000000000001',
+      }).state;
+    const quotes = (ms: number) => {
+      const state = at(ms);
+      if (state.mode !== 'normal') throw new Error('Expected content');
+      return state.feeds.flatMap((feed) => [...feed.values]).length;
+    };
+    expect(quotes(0)).toBe(18);
+    expect(quotes(QUOTES_MS - 1)).toBe(18);
+    expect(quotes(QUOTES_MS)).toBe(0);
   });
 
   it('gives T02 overlapping priorities and a clip that ends', () => {

@@ -7,6 +7,7 @@ import {
   coldBoot,
   expiry,
   longDisconnection,
+  manyQuotes,
   mediaItem,
   replacement,
   schedule,
@@ -15,7 +16,14 @@ import {
   type ScheduleOptions,
 } from './schedules.ts';
 
-export const CASES = ['t01', 't02', 't03', 'expiry', 'decode'] as const;
+export const CASES = [
+  't01',
+  't02',
+  't03',
+  'expiry',
+  'decode',
+  'quotes',
+] as const;
 export type Case = (typeof CASES)[number];
 
 export interface KitOptions extends Omit<ScheduleOptions, 'generation'> {
@@ -70,6 +78,9 @@ export function kitSchedules(
       break;
     case 'expiry':
       result.set('schedule', expiry(next(), options.endMs));
+      break;
+    case 'quotes':
+      result.set('schedule', manyQuotes(next()));
       break;
     case 'decode': {
       if (!options.clip)

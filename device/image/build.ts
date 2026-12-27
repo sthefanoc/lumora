@@ -20,13 +20,18 @@ import {
   truncateSync,
   writeFileSync,
 } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { z } from 'zod';
 import { Ext4Image } from './ext4.ts';
+import {
+  parsePackages,
+  requiredCommands,
+  unmetDependencies,
+} from './requirements.ts';
 import {
   addAccounts,
   enabledUnits,
@@ -196,6 +201,7 @@ async function build(): Promise<void> {
   filesystem.check();
   log('verification');
   verify(filesystem);
+  verifyRequirements(filesystem, packages);
 
   log('image');
   truncateSync(image, system.start * SECTOR + statSync(partition).size);
@@ -333,6 +339,9 @@ function collectFiles(
     mkdirSync(directory, { recursive: true });
     symlinkSync(`/usr/lib/systemd/system/${unit}`, join(directory, unit));
   }
+  // Operators and logs use UTC. The schedule brings the zone of the venue.
+  symlinkSync('/usr/share/zoneinfo/Etc/UTC', join(root, 'etc/localtime'));
+  writeFile(join(root, 'etc/timezone'), 'Etc/UTC\n', 0o644);
   // The operator guide configures the device, not cloud-init.
   writeFile(join(root, 'etc/cloud/cloud-init.disabled'), '', 0o644);
   normalizeModes(root);
@@ -427,6 +436,31 @@ function verify(filesystem: Ext4Image): void {
       .some((name) => name.endsWith('.nmconnection')),
     'a network connection exists',
   );
+  if (problems.length > 0) throw new Error(problems.join('\n'));
+}
+
+/** Refuses an image without a program or library that something calls. */
+function verifyRequirements(filesystem: Ext4Image, packages: string[]): void {
+  const programs = new Set(
+    ['/usr/local/bin', '/usr/bin', '/usr/sbin'].flatMap((directory) =>
+      filesystem.list(directory),
+    ),
+  );
+  const isProgram = (command: string) =>
+    command.startsWith('/')
+      ? filesystem.list(dirname(command)).includes(basename(command))
+      : programs.has(command);
+  const problems = [
+    ...requiredCommands(repository)
+      .filter((command) => !isProgram(command))
+      .map((command) => `${command} is missing`),
+    ...unmetDependencies(
+      parsePackages(
+        packages.map((path) => run('dpkg-deb', ['--field', path])).join('\n'),
+      ),
+      parsePackages(filesystem.read('/var/lib/dpkg/status')),
+    ),
+  ];
   if (problems.length > 0) throw new Error(problems.join('\n'));
 }
 

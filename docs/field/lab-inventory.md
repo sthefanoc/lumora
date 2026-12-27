@@ -13,6 +13,7 @@ The equipment comes from the [lab baseline](../setup.md#lab-baseline). Quantitie
 | Battery-backed RTC and battery | 2 | | | | |
 | Micro-HDMI cable | 1 | | | | |
 | Full HD monitor, 21.5–24 inch, portrait mount, automatic power recovery | 1 | | | | |
+| USB serial adapter with 3.3 V levels, for a login without a network | 1 | | | | |
 | Switchable power outlet for T03 | 1 | | | | |
 | Isolated test network with a disconnect switch | 1 | | | | |
 

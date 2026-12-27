@@ -49,11 +49,15 @@ export class Supervision {
   #loadedAtMs: number | null = null;
   /** The next failure returns to the fallback. */
   #onProbation = false;
-  #hasAlert = false;
+  #hasAlert: boolean;
+  /** The alert is from before a restart, so any new one replaces it. */
+  #isAlertOld: boolean;
   #failures: { atMs: number; failure: Failure }[] = [];
   #agent: { pid: number; sinceMs: number } | null = null;
 
-  constructor(nowMs: number, effects: Effects) {
+  /** @param hasAlert Whether an alert of an earlier run is still recorded. */
+  constructor(nowMs: number, effects: Effects, hasAlert = false) {
+    this.#hasAlert = this.#isAlertOld = hasAlert;
     this.#effects = effects;
     this.#waitingSinceMs = nowMs;
   }
@@ -157,8 +161,15 @@ export class Supervision {
   }
 
   #alert(alert: Alert): void {
-    if (this.#hasAlert && alert.code === 'agent-unavailable') return;
+    if (
+      this.#hasAlert &&
+      !this.#isAlertOld &&
+      alert.code === 'agent-unavailable'
+    ) {
+      return;
+    }
     this.#hasAlert = true;
+    this.#isAlertOld = false;
     this.#effects.alert(alert);
   }
 }

@@ -57,6 +57,9 @@ export const firmwareSettings = `
 [all]
 # Battery-backed clock on the I2C pins. Set by the operator guide.
 dtoverlay=i2c-rtc,ds3231
+# Without Bluetooth the serial pins have a steady clock. They offer a login
+# to an operator while the network is disconnected.
+dtoverlay=disable-bt
 dtparam=watchdog=on
 dtparam=audio=off
 disable_splash=1

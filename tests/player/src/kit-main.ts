@@ -11,7 +11,7 @@ import { parseArgs } from 'node:util';
 import { localeSchema } from '@lumora/contracts';
 import { build } from 'vite';
 import { CASES, kitSchedules, type Case } from './kit.ts';
-import { HOUR, labKey, writeSchedule } from './schedules.ts';
+import { HOUR, labKey, QUOTES_MS, writeSchedule } from './schedules.ts';
 
 /** Makes the files for T01–T03 on a Raspberry Pi (docs/player-test-kit.md). */
 
@@ -82,8 +82,9 @@ if (command === 'keys' && out !== undefined) {
     await build({ root, logLevel: 'error' });
     copyFileSync(join(root, 'dist/interrupt.js'), join(out, 'interrupt.mjs'));
   }
-  const leaseMs = 96 * HOUR;
-  const end = new Date(startMs + (command === 'expiry' ? endMs : leaseMs));
+  const lengthMs =
+    command === 'expiry' ? endMs : command === 'quotes' ? QUOTES_MS : 96 * HOUR;
+  const end = new Date(startMs + lengthMs);
   console.log(`End: ${end.toISOString()}`);
   console.log(`${schedules.size} schedules in ${out}`);
 } else {
