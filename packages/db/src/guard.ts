@@ -90,6 +90,23 @@ export async function findSchemaProblems(
            AND a.attname = 'organization_id')`,
   );
 
+  const internal = Object.keys(classification).filter(
+    (name) => classification[name]?.scope === 'internal',
+  );
+  await report(
+    'internal table is open to a runtime role',
+    `SELECT DISTINCT c.oid::regclass::text AS value
+     FROM pg_class c
+     LEFT JOIN pg_attribute a ON a.attrelid = c.oid AND a.attacl IS NOT NULL
+     CROSS JOIN LATERAL (
+       SELECT grantee FROM aclexplode(c.relacl)
+       UNION ALL
+       SELECT grantee FROM aclexplode(a.attacl)) acl
+     WHERE c.relnamespace = 'public'::regnamespace
+       AND c.relname = ANY (${literal(internal)})
+       AND acl.grantee NOT IN (c.relowner, 'lumora_functions'::regrole)`,
+  );
+
   const primaryKeys = await list(`
     SELECT c.relname AS value FROM pg_class c
     JOIN pg_index i ON i.indrelid = c.oid AND i.indisprimary
@@ -102,6 +119,7 @@ export async function findSchemaProblems(
       SELECT oid FROM pg_class WHERE relnamespace = 'public'::regnamespace
         AND relkind IN ('r', 'p'))`);
   for (const [name, { scope }] of Object.entries(classification)) {
+    if (scope === 'internal') continue;
     if (
       scope !== 'global' &&
       name !== 'organizations' &&

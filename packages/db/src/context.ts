@@ -58,18 +58,64 @@ export async function withOrganization<T>(
   return { accessible: false };
 }
 
-/** The settings end with the transaction, so a pooled connection is clean. */
-async function setContext(
+/** A device with a resolved access token. */
+export interface DeviceSession {
+  tokenHash: Uint8Array;
+  organizationId: string;
+  venueId: string;
+  screenId: string;
+  bindingId: string;
+}
+
+/**
+ * Runs `work` for one device. The database derives the binding from the token
+ * in every statement and shows nothing once it is revoked. With `write`, a
+ * revocation waits until the transaction ends. Not accessible when the binding
+ * has ended.
+ */
+export function withDevice<T>(
+  database: PrismaClient,
+  { tokenHash, organizationId, bindingId }: DeviceSession,
+  options: { write: boolean },
+  work: (transaction: Transaction) => Promise<T>,
+): Promise<TenantResult<T>> {
+  return database.$transaction(async (transaction) => {
+    await configure(transaction, {
+      context: 'device',
+      device_token: Buffer.from(tokenHash).toString('hex'),
+    });
+    const lock = options.write ? Prisma.sql`FOR NO KEY UPDATE` : Prisma.empty;
+    const rows = await transaction.$queryRaw<unknown[]>(Prisma.sql`
+      SELECT 1 FROM public.bindings
+      WHERE organization_id = ${organizationId}::uuid
+        AND id = ${bindingId}::uuid ${lock}`);
+    if (rows.length === 0) return { accessible: false };
+    return { accessible: true, value: await work(transaction) };
+  });
+}
+
+function setContext(
   transaction: Transaction,
   context: 'identity' | 'member' | 'grant',
   options: ContextOptions & { organizationId?: string },
 ): Promise<void> {
-  const { issuer, subject } = options.identity;
-  await transaction.$executeRaw(Prisma.sql`
-    SELECT
-      set_config('lumora.context', ${context}, true),
-      set_config('lumora.issuer', ${issuer}, true),
-      set_config('lumora.subject', ${subject}, true),
-      set_config('lumora.organization_id', ${options.organizationId ?? ''}, true),
-      set_config('lumora.request_id', ${options.requestId ?? ''}, true)`);
+  return configure(transaction, {
+    context,
+    issuer: options.identity.issuer,
+    subject: options.identity.subject,
+    organization_id: options.organizationId ?? '',
+    request_id: options.requestId ?? '',
+  });
+}
+
+/** The settings end with the transaction, so a pooled connection is clean. */
+async function configure(
+  transaction: Transaction,
+  settings: Record<string, string>,
+): Promise<void> {
+  const calls = Object.entries(settings).map(
+    ([name, value]) =>
+      Prisma.sql`set_config(${`lumora.${name}`}, ${value}, true)`,
+  );
+  await transaction.$executeRaw(Prisma.sql`SELECT ${Prisma.join(calls)}`);
 }

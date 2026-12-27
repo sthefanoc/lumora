@@ -46,4 +46,16 @@ describe('checkWorkspace', () => {
       `${file}: test would not run, name it *.test.ts or *.test.tsx`,
     ]);
   });
+
+  it('rejects a browser test that no script runs', () => {
+    const file = 'apps/console/e2e/a.browser.spec.ts';
+    const manifest = 'apps/console/package.json';
+    expect(check({ [manifest]: typechecked, [file]: '' })).toEqual([
+      `${file}: apps/console has no test:browser script`,
+    ]);
+    const scripts = { typecheck: 'tsc', 'test:browser': 'playwright test' };
+    expect(
+      check({ [manifest]: JSON.stringify({ scripts }), [file]: '' }),
+    ).toEqual([]);
+  });
 });

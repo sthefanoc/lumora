@@ -41,8 +41,10 @@
 | Create or list organizations | Operator | Creates an organization and first invitation, or returns IDs, names and dates |
 | Read device health | Operator | Returns binding, organization and screen IDs, last contact and diagnostics, without names or content |
 | Revoke binding | Operator | Revokes one binding and records the reason |
+| Reserve generation | Compiler | Locks a screen and returns its current binding and next generation |
+| Store manifest | Compiler | Stores one signed manifest for the reserved generation |
 
-- Row policies also call helpers that read a user, membership, assignment, operator or grant before the policies of those tables could allow it. They take no input and return only facts about the current context: user, operator, access, membership and assigned venues. The trigger that keeps the last administrator also runs with these rights, because it must see every membership.
+- Row policies also call helpers that read a user, membership, assignment, operator or grant before the policies of those tables could allow it. They take no input and return only facts about the current context: user, operator, access, membership, assigned venues and the binding of a device token. The trigger that keeps the last administrator also runs with these rights, because it must see every membership. Two more triggers do: one applies a heartbeat to the last contact, activation receipt and lost events, and one marks reporting incomplete when a current binding is revoked.
 - These functions and helpers belong to a separate role that cannot sign in and cannot bypass row-level security. Policies grant it only the tables and actions listed. They fix the search path and use no dynamic SQL. Operator functions check the platform table themselves and write an audit entry.
 - Venue limits are enforced in row policies as well as in the API. Only administrators change venues, screens and groups. Venues, screens, groups, bindings, notices, publications, heartbeats and playback are venue-scoped.
 - A request without the organization header uses the caller's only membership. With several memberships the API returns 422.

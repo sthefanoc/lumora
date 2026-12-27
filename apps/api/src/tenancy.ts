@@ -31,7 +31,7 @@ export interface AuditEntry {
 type LoggedAuditEntry = { actorUserId?: string; actorOperatorId?: string } & (
   | (AuditEntry & { organizationId: string })
   // An operator action across organizations has no target.
-  | { action: 'organizations.listed' }
+  | { action: 'organizations.listed' | 'devices.listed' }
 );
 
 /** The caller's own records, before an organization is chosen. */

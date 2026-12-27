@@ -149,7 +149,7 @@ const refusals = {
   not_expired: 'invitation_not_expired',
 } as const;
 
-async function requireOperator(
+export async function requireOperator(
   { transaction, person }: IdentityScope,
   request: FastifyRequest,
 ): Promise<string> {

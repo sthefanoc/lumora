@@ -46,6 +46,8 @@ export interface RequestOptions {
   /** Sent as X-Organization-Id. */
   organization?: string;
   headers?: Record<string, string>;
+  /** Source address of the connection. */
+  address?: string;
 }
 
 /** A person with the token that their requests use. */
@@ -61,7 +63,7 @@ export class Client {
   async request(
     method: string,
     route: string,
-    { body, organization, headers }: RequestOptions = {},
+    { body, organization, headers, address }: RequestOptions = {},
   ): Promise<Answer> {
     const response = await this.#app.inject({
       method: method as 'GET',
@@ -72,6 +74,7 @@ export class Client {
         ...headers,
       },
       ...(body !== undefined && { payload: body as object }),
+      ...(address !== undefined && { remoteAddress: address }),
     });
     const isJson = String(response.headers['content-type']).includes('json');
     return {
@@ -111,7 +114,8 @@ export class TestService {
   readonly issuer: TestIssuer;
   readonly issuerUrl: string;
   readonly logs: string[];
-  readonly #connection: PrismaClient;
+  /** The pool of the API, as the runtime role. */
+  readonly connection: PrismaClient;
 
   private constructor(fields: {
     app: NestFastifyApplication;
@@ -126,10 +130,12 @@ export class TestService {
     this.issuer = fields.issuer;
     this.issuerUrl = fields.issuerUrl;
     this.logs = fields.logs;
-    this.#connection = fields.connection;
+    this.connection = fields.connection;
   }
 
-  static async start(): Promise<TestService> {
+  static async start(
+    environment: NodeJS.ProcessEnv = {},
+  ): Promise<TestService> {
     const issuerUrl = `http://127.0.0.1:${await freePort()}`;
     const issuer = createTestIssuer({
       issuer: issuerUrl,
@@ -149,6 +155,10 @@ export class TestService {
       OIDC_AUDIENCE: 'lumora-api',
       OIDC_MFA_ACR_VALUES: 'mfa',
       CONSOLE_URL: 'http://localhost:5173',
+      // Tests fail to sign in more often than the default allows. The tests of
+      // the limits use the defaults.
+      RATE_LIMIT_FAILED_SIGN_INS: '1000',
+      ...environment,
     });
     const connection = createDatabase({ url: config.databaseUrl });
     const logs: string[] = [];
@@ -169,7 +179,7 @@ export class TestService {
 
   async stop(): Promise<void> {
     await this.app.close();
-    await this.#connection.$disconnect();
+    await this.connection.$disconnect();
     this.issuer.server.close();
     await this.database.drop();
   }

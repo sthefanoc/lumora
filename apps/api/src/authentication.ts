@@ -12,6 +12,7 @@ import { createRemoteJWKSet, errors, jwtVerify, type JWTPayload } from 'jose';
 import { z } from 'zod';
 import type { Config } from './config.ts';
 import { ApiError, describe } from './errors.ts';
+import { RateLimits } from './rate-limits.ts';
 
 /** A person with a verified access token. */
 export interface Person extends Identity {
@@ -122,6 +123,11 @@ export class TokenVerifier {
 const isSubject = (value: unknown): value is string =>
   typeof value === 'string' && /^[^\p{Cc}\p{Cs}]{1,255}$/u.test(value);
 
+export function bearerToken(request: FastifyRequest): string | undefined {
+  const { authorization = '' } = request.headers;
+  return /^Bearer ([\w.~+/-]+=*)$/i.exec(authorization)?.[1];
+}
+
 const PUBLIC = 'lumora:public';
 
 /** Opens a route to requests without a person's token. */
@@ -132,11 +138,14 @@ export const Public = () => SetMetadata(PUBLIC, true);
 export class AuthenticationGuard implements CanActivate {
   readonly #verifier: TokenVerifier;
   readonly #reflector: Reflector;
+  readonly #limits: RateLimits;
 
   constructor(
     @Inject(TokenVerifier) verifier: TokenVerifier,
     @Inject(Reflector) reflector: Reflector,
+    @Inject(RateLimits) limits: RateLimits,
   ) {
+    this.#limits = limits;
     this.#verifier = verifier;
     this.#reflector = reflector;
   }
@@ -149,10 +158,8 @@ export class AuthenticationGuard implements CanActivate {
     if (isPublic) return true;
 
     const request = context.switchToHttp().getRequest<FastifyRequest>();
-    const [, token] =
-      /^Bearer ([\w.~+/-]+=*)$/i.exec(request.headers.authorization ?? '') ??
-      [];
-    if (token === undefined) throw new ApiError('invalid_token');
+    const token = bearerToken(request);
+    if (token === undefined) throw this.#failure(request);
     try {
       request.person = await this.#verifier.verify(token);
     } catch (error) {
@@ -165,10 +172,19 @@ export class AuthenticationGuard implements CanActivate {
       }
       if (error instanceof errors.JOSEError) {
         request.log.info({ reason: error.code }, 'token rejected');
-        throw new ApiError('invalid_token');
+        throw this.#failure(request);
       }
       throw error;
     }
     return true;
+  }
+
+  /**
+   * Counts a failed sign-in. Signed tokens cannot be guessed, so a valid one
+   * still works from an address that others have used up.
+   */
+  #failure(request: FastifyRequest): ApiError {
+    this.#limits.consume('failedSignIns', request);
+    return new ApiError('invalid_token');
   }
 }
