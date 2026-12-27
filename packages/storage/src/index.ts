@@ -218,7 +218,7 @@ export class Storage {
     const { endpoint, bucket } = this.#config;
     const query = new URLSearchParams({ 'list-type': '2', prefix });
     const response = await this.#client.fetch(
-      `${endpoint}/${bucket}?${query}`,
+      `${endpoint}/${bucket}?${query.toString()}`,
       { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) },
     );
     const body = await response.text();

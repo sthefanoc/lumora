@@ -21,11 +21,11 @@ export const storageVariables = {
   STORAGE_SECRET_ACCESS_KEY: z.string().min(1),
 };
 
-const variablesSchema = z.object(storageVariables);
-
-export const readStorageConfig = (
-  env: z.infer<typeof variablesSchema>,
-): StorageConfig => ({
+export const readStorageConfig = (env: {
+  [Name in keyof typeof storageVariables]: z.infer<
+    (typeof storageVariables)[Name]
+  >;
+}): StorageConfig => ({
   endpoint: new URL(env.STORAGE_ENDPOINT).origin,
   region: env.STORAGE_REGION,
   bucket: env.STORAGE_BUCKET,

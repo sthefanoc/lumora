@@ -14,6 +14,9 @@ interface Policy {
 
 const organization =
   '(organization_id = ( SELECT app.organization_id() AS organization_id))';
+/** The worker reads and writes in the organization of its leased job only. */
+const jobOrganization =
+  'organization_id = ( SELECT app.worker_organization_id() AS worker_organization_id)';
 const administrator = '( SELECT app.is_administrator() AS is_administrator)';
 const fullRead = '( SELECT app.reads_all_venues() AS reads_all_venues)';
 const assignedVenue = (column: string) =>
@@ -74,7 +77,7 @@ export async function findSchemaProblems(
      WHERE n.nspname <> 'information_schema' AND n.nspname !~ '^pg_'
        AND c.relkind IN ('r', 'p', 'v', 'm', 'f') AND acl.grantee <> c.relowner
        AND (acl.grantee = 0 OR acl.grantee::regrole::text
-         NOT IN ('lumora_api', 'lumora_functions')
+         NOT IN ('lumora_api', 'lumora_worker', 'lumora_functions')
          OR c.relname = '_prisma_migrations')`,
   );
   await report(
@@ -145,17 +148,25 @@ export async function findSchemaProblems(
   for (const policy of policies) {
     const label = `${policy.table} ${policy.name}`;
     const table = policy.table.replace(/^public\./, '');
-    const others = policy.roles.filter((role) => role !== 'lumora_api');
+    const known = ['lumora_api', 'lumora_worker', 'lumora_functions'];
     if (
-      others.some(
-        (role) => role !== 'lumora_functions' && !owners.includes(role),
+      policy.roles.some(
+        (role) => !known.includes(role) && !owners.includes(role),
       )
     ) {
       problems.push(`${label}: policy for an unknown role`);
     }
-    // Only the documented functions run as the other roles. A restrictive
-    // policy cannot open anything.
-    if (!policy.roles.includes('lumora_api') || !policy.permissive) continue;
+    // A restrictive policy cannot open anything.
+    if (!policy.permissive) continue;
+    if (policy.roles.includes('lumora_worker')) {
+      for (const expression of [policy.using, policy.check]) {
+        if (expression !== null && !isWorkerForm(expression)) {
+          problems.push(`${label}: not a worker form: ${expression}`);
+        }
+      }
+    }
+    // Only the documented functions run as the other roles.
+    if (!policy.roles.includes('lumora_api')) continue;
 
     const entry = classification[table];
     if (entry?.exceptions?.[policy.name] !== undefined) {
@@ -204,6 +215,12 @@ function isStandard(expression: string, limits: string[]): boolean {
     terms[0] === organization &&
     limits.includes(terms[1] ?? '')
   );
+}
+
+/** Accepts `(organization)` and `(organization AND …)` for the worker. */
+function isWorkerForm(expression: string): boolean {
+  const [first] = topLevelTerms(expression) ?? [];
+  return first === jobOrganization || first === `(${jobOrganization})`;
 }
 
 /** Splits `(a AND b AND c)`. Returns null for any other operator or form. */

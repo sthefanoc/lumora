@@ -4,7 +4,7 @@ import { loadConfig } from './config.ts';
 
 const config = loadConfig(process.env);
 const database = createDatabase({ url: config.databaseUrl });
-await assertRuntimeRole(database);
+await assertRuntimeRole(database, 'lumora_api');
 
 const app = await createApp(config, database);
 await app.listen({ host: config.host, port: config.port });

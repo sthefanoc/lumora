@@ -196,11 +196,12 @@ CREATE POLICY functions_update ON public.jobs FOR UPDATE TO lumora_functions
 GRANT USAGE ON SCHEMA public, app TO lumora_worker;
 
 GRANT SELECT,
-  INSERT (organization_id, source_mime_type, source_length, source_digest, rights_expire_at),
+  INSERT (organization_id, state, source_mime_type, source_length, source_digest,
+          rights_expire_at),
   UPDATE (state, updated_at)
   ON public.assets TO lumora_api;
 GRANT SELECT (organization_id, id, kind, subject_id, run_at, attempts, created_at),
-  INSERT (organization_id, kind, subject_id, run_at)
+  INSERT (organization_id, kind, subject_id, run_at, attempts)
   ON public.jobs TO lumora_api;
 
 GRANT SELECT,
