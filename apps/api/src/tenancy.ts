@@ -8,9 +8,9 @@ import {
   type Transaction,
 } from '@lumora/db';
 import type { FastifyRequest } from 'fastify';
-import { z } from 'zod';
 import type { Person } from './authentication.ts';
 import { ApiError, invalidField } from './errors.ts';
+import { uuid } from './http.ts';
 
 export const DATABASE = Symbol('database');
 
@@ -28,11 +28,11 @@ export interface AuditEntry {
   details?: Prisma.InputJsonObject;
 }
 
-interface LoggedAuditEntry extends AuditEntry {
-  organizationId: string;
-  actorUserId?: string;
-  actorOperatorId?: string;
-}
+type LoggedAuditEntry = { actorUserId?: string; actorOperatorId?: string } & (
+  | (AuditEntry & { organizationId: string })
+  // An operator action across organizations has no target.
+  | { action: 'organizations.listed' }
+);
 
 /** The caller's own records, before an organization is chosen. */
 export interface IdentityScope {
@@ -55,6 +55,8 @@ export interface TenantScope {
   requireFullRead: () => void;
   /** The signed-in user, or the operator who uses a grant. */
   actorId: () => Promise<string>;
+  /** The caller's membership. Operators have none. */
+  membershipId: () => Promise<string>;
   audit: (entry: AuditEntry) => Promise<void>;
 }
 
@@ -98,31 +100,61 @@ export class Tenancy {
     const person = requirePerson(request);
     const organizationId = await this.#requestedOrganization(request);
     const log: LoggedAuditEntry[] = [];
+    let isMember = false;
+    let grantUse: { operatorId: string; grantId: string } | undefined;
 
-    const result = await withOrganization(
-      this.#database,
-      { identity: person, organizationId, requestId: request.id },
-      async (transaction, access) => {
-        if (access !== 'editor' && !person.mfa) {
-          throw new ApiError('mfa_required');
-        }
-        const scope = createScope(
-          { transaction, access, organizationId, request },
-          log,
-        );
-        if (access === 'operator') await recordGrantUse(scope, request);
-        return work(scope);
-      },
-    );
-    if (!result.accessible) throw new ApiError('not_found');
-    writeLog(request, log);
-    return result.value;
+    try {
+      const result = await withOrganization(
+        this.#database,
+        { identity: person, organizationId, requestId: request.id },
+        async (transaction, access) => {
+          const scope = createScope(
+            { transaction, access, organizationId, request },
+            log,
+          );
+          if (access === 'operator') grantUse = await findGrantUse(scope);
+          else isMember = true;
+          if (access !== 'editor' && !person.mfa) {
+            throw new ApiError('mfa_required');
+          }
+          if (grantUse) await recordGrantUse(scope, request, grantUse.grantId);
+          return work(scope);
+        },
+      );
+      if (!result.accessible) throw new ApiError('not_found');
+      writeLog(request, log);
+      return result.value;
+    } catch (error) {
+      // The rollback also removed the audit entry of the grant.
+      let operatorId = grantUse?.operatorId;
+      if (!isMember && error instanceof ApiError) {
+        operatorId ??= await this.#findOperator(request);
+      }
+      if (operatorId !== undefined) {
+        logDenial(request, error, {
+          operatorId,
+          organizationId,
+          grantId: grantUse?.grantId ?? null,
+        });
+      }
+      throw error;
+    }
+  }
+
+  /** The caller as an operator, for a request without access. */
+  #findOperator(request: FastifyRequest): Promise<string | undefined> {
+    return this.identity(request, async ({ transaction }) => {
+      const operator = await transaction.platformOperator.findFirst({
+        select: { id: true },
+      });
+      return operator?.id;
+    });
   }
 
   async #requestedOrganization(request: FastifyRequest): Promise<string> {
     const header = request.headers[ORGANIZATION_HEADER.toLowerCase()];
     if (header !== undefined) {
-      const parsed = z.uuid().safeParse(header);
+      const parsed = uuid.safeParse(header);
       if (!parsed.success) {
         throw invalidField(ORGANIZATION_HEADER, 'invalid_value');
       }
@@ -183,6 +215,12 @@ function createScope(
       if (access === 'editor') throw new ApiError('forbidden');
     },
     actorId,
+    membershipId: async () => {
+      const [row] = await transaction.$queryRaw<{ id: string | null }[]>`
+        SELECT app.membership_id() AS id`;
+      if (!row?.id) throw new ApiError('not_found');
+      return row.id;
+    },
     audit: async (entry) => {
       const event = {
         organizationId,
@@ -200,22 +238,28 @@ function createScope(
   };
 }
 
-async function recordGrantUse(
-  scope: TenantScope,
-  request: FastifyRequest,
-): Promise<void> {
+async function findGrantUse(scope: TenantScope) {
+  const operatorId = await scope.actorId();
   const grant = await scope.transaction.accessGrant.findFirst({
     // The database has confirmed an active grant, and it ends last.
-    where: { operatorId: await scope.actorId(), endedAt: null },
+    where: { operatorId, endedAt: null },
     orderBy: { expiresAt: 'desc' },
     select: { id: true },
   });
   if (!grant) throw new ApiError('not_found');
+  return { operatorId, grantId: grant.id };
+}
+
+async function recordGrantUse(
+  scope: TenantScope,
+  request: FastifyRequest,
+  grantId: string,
+): Promise<void> {
   const { id } = request.params as { id?: string };
   await scope.audit({
     action: 'access_grant.used',
     targetType: 'access_grant',
-    targetId: grant.id,
+    targetId: grantId,
     details: {
       method: request.method,
       route: request.routeOptions.url ?? '',
@@ -281,4 +325,31 @@ function requirePerson(request: FastifyRequest): Person {
 /** Runs after the commit, so the log never claims a change that was undone. */
 function writeLog(request: FastifyRequest, entries: LoggedAuditEntry[]): void {
   for (const audit of entries) request.log.info({ audit }, 'audit');
+}
+
+/** Identifies an operator whose request returned nothing. */
+export function logDenial(
+  request: FastifyRequest,
+  error: unknown,
+  operator: {
+    operatorId: string;
+    organizationId: string | null;
+    grantId: string | null;
+  },
+): void {
+  const code = error instanceof ApiError ? error.code : 'internal_error';
+  const { id } = request.params as { id?: string };
+  request.log.warn(
+    {
+      denied: {
+        ...operator,
+        method: request.method,
+        route: request.routeOptions.url ?? null,
+        // Any other text could hold content.
+        resourceId: uuid.safeParse(id).data ?? null,
+        code,
+      },
+    },
+    'operator request denied',
+  );
 }

@@ -52,6 +52,7 @@ CREATE TABLE "memberships" (
     "user_id" UUID,
     "name" TEXT NOT NULL,
     "role" TEXT NOT NULL,
+    "invited_by" UUID,
     "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT statement_timestamp(),
 
     CONSTRAINT "memberships_pkey" PRIMARY KEY ("organization_id","id")
@@ -164,6 +165,9 @@ CREATE UNIQUE INDEX "users_issuer_subject_key" ON "users"("issuer", "subject");
 CREATE INDEX "memberships_user_id_idx" ON "memberships"("user_id");
 
 -- CreateIndex
+CREATE INDEX "memberships_organization_id_invited_by_idx" ON "memberships"("organization_id", "invited_by");
+
+-- CreateIndex
 CREATE UNIQUE INDEX "memberships_organization_id_user_id_key" ON "memberships"("organization_id", "user_id");
 
 -- CreateIndex
@@ -189,6 +193,9 @@ ALTER TABLE "memberships" ADD CONSTRAINT "memberships_organization_id_fkey" FORE
 
 -- AddForeignKey
 ALTER TABLE "memberships" ADD CONSTRAINT "memberships_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE RESTRICT;
+
+-- AddForeignKey
+ALTER TABLE "memberships" ADD CONSTRAINT "memberships_organization_id_invited_by_fkey" FOREIGN KEY ("organization_id", "invited_by") REFERENCES "memberships"("organization_id", "id") ON DELETE CASCADE ON UPDATE RESTRICT;
 
 -- AddForeignKey
 ALTER TABLE "membership_venues" ADD CONSTRAINT "membership_venues_organization_id_membership_id_fkey" FOREIGN KEY ("organization_id", "membership_id") REFERENCES "memberships"("organization_id", "id") ON DELETE CASCADE ON UPDATE RESTRICT;
@@ -258,7 +265,9 @@ ALTER TABLE public.organizations
   ADD CONSTRAINT organizations_name_check CHECK (char_length(name) BETWEEN 1 AND 100);
 ALTER TABLE public.memberships
   ADD CONSTRAINT memberships_name_check CHECK (char_length(name) BETWEEN 1 AND 100),
-  ADD CONSTRAINT memberships_role_check CHECK (role IN ('administrator', 'editor'));
+  ADD CONSTRAINT memberships_role_check CHECK (role IN ('administrator', 'editor')),
+  -- Removing the inviter removes open invitations, but never accepted members.
+  ADD CONSTRAINT memberships_invited_by_check CHECK (user_id IS NULL OR invited_by IS NULL);
 ALTER TABLE public.invitations
   ADD CONSTRAINT invitations_token_hash_check CHECK (octet_length(token_hash) = 32);
 ALTER TABLE public.access_grants
@@ -328,6 +337,12 @@ BEGIN ATOMIC
         AND g.operator_id = app.operator_id()
         AND g.ended_at IS NULL
         AND g.expires_at > statement_timestamp()
+        -- A grant does not outlast the rights of the person who gave it.
+        AND EXISTS (
+          SELECT FROM public.memberships m
+          WHERE m.organization_id = g.organization_id
+            AND m.user_id = g.granted_by
+            AND m.role = 'administrator')
       LIMIT 1)
   END;
 END;
@@ -345,6 +360,16 @@ CREATE FUNCTION app.reads_all_venues() RETURNS boolean
 LANGUAGE sql STABLE
 RETURN coalesce(app.access() IN ('administrator', 'operator'), false);
 
+-- The caller's membership of the requested organization.
+CREATE FUNCTION app.membership_id() RETURNS uuid
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+BEGIN ATOMIC
+  SELECT m.id FROM public.memberships m
+  WHERE app.context() = 'member'
+    AND m.organization_id = app.requested_organization_id()
+    AND m.user_id = app.user_id();
+END;
+
 -- Venues of the requested organization assigned to the calling editor.
 CREATE FUNCTION app.assigned_venue_ids() RETURNS uuid[]
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
@@ -358,9 +383,37 @@ BEGIN ATOMIC
     AND m.user_id = app.user_id();
 END;
 
+-- An organization that has an active administrator always keeps one. The lock
+-- lets the second of two concurrent changes see the result of the first.
+CREATE FUNCTION app.keep_administrator() RETURNS trigger
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+AS $$
+BEGIN
+  PERFORM pg_advisory_xact_lock(
+    hashtextextended('memberships ' || OLD.organization_id::text, 0));
+  IF NOT EXISTS (
+    SELECT FROM public.memberships m
+    WHERE m.organization_id = OLD.organization_id
+      AND m.role = 'administrator' AND m.user_id IS NOT NULL
+  ) THEN
+    RAISE EXCEPTION USING ERRCODE = 'LU001', MESSAGE = 'last administrator';
+  END IF;
+  RETURN NULL;
+END
+$$;
+CREATE TRIGGER keep_administrator_on_delete AFTER DELETE ON public.memberships
+  FOR EACH ROW WHEN (OLD.role = 'administrator' AND OLD.user_id IS NOT NULL)
+  EXECUTE FUNCTION app.keep_administrator();
+CREATE TRIGGER keep_administrator_on_update AFTER UPDATE ON public.memberships
+  FOR EACH ROW WHEN (OLD.role = 'administrator' AND OLD.user_id IS NOT NULL
+    AND (NEW.role <> 'administrator' OR NEW.user_id IS NULL))
+  EXECUTE FUNCTION app.keep_administrator();
+
 -- Restricted functions of decision 0007
 
--- Consumes one invitation and connects its membership to the caller.
+-- Consumes one invitation and connects its membership to the caller. It is
+-- valid only while its inviter is an administrator. The operator, who invites
+-- the first administrator, is no member and leaves invited_by empty.
 CREATE FUNCTION app.accept_invitation(p_token_hash bytea)
 RETURNS TABLE (outcome text, accepted_organization_id uuid, accepted_membership_id uuid)
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
@@ -374,11 +427,19 @@ BEGIN
 
   BEGIN
     DELETE FROM public.invitations i
+    USING public.memberships m
     WHERE i.token_hash = p_token_hash AND i.expires_at > statement_timestamp()
+      AND m.organization_id = i.organization_id AND m.id = i.membership_id
+      AND (m.invited_by IS NULL OR EXISTS (
+        SELECT FROM public.memberships inviter
+        WHERE inviter.organization_id = m.organization_id
+          AND inviter.id = m.invited_by
+          AND inviter.role = 'administrator'
+          AND inviter.user_id IS NOT NULL))
     RETURNING i.organization_id, i.membership_id
     INTO accepted_organization_id, accepted_membership_id;
 
-    UPDATE public.memberships m SET user_id = v_user_id
+    UPDATE public.memberships m SET user_id = v_user_id, invited_by = NULL
     WHERE m.organization_id = accepted_organization_id
       AND m.id = accepted_membership_id
       AND m.user_id IS NULL;
@@ -438,6 +499,52 @@ BEGIN
   FROM public.organizations o
   JOIN public.invitations i ON i.organization_id = o.id
   WHERE o.id = v_organization_id;
+END
+$$;
+
+-- Replaces the expired invitation of the first administrator. It cannot reach an
+-- organization that has a member, because a member can invite others.
+CREATE FUNCTION app.reissue_first_invitation(p_organization_id uuid, p_token_hash bytea)
+RETURNS TABLE (outcome text, membership_id uuid, invitation_expires_at timestamptz)
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+AS $$
+#variable_conflict use_column
+DECLARE
+  v_operator_id uuid := app.operator_id();
+  v_membership_id uuid;
+  v_expires_at timestamptz;
+BEGIN
+  IF app.context() IS DISTINCT FROM 'identity' OR v_operator_id IS NULL THEN
+    RAISE insufficient_privilege USING MESSAGE = 'A platform operator is required';
+  END IF;
+
+  IF NOT EXISTS (SELECT FROM public.organizations o WHERE o.id = p_organization_id) THEN
+    RETURN QUERY SELECT 'unknown'::text, NULL::uuid, NULL::timestamptz;
+    RETURN;
+  END IF;
+  IF EXISTS (
+    SELECT FROM public.memberships m
+    WHERE m.organization_id = p_organization_id AND m.user_id IS NOT NULL
+  ) THEN
+    RETURN QUERY SELECT 'has_member'::text, NULL::uuid, NULL::timestamptz;
+    RETURN;
+  END IF;
+
+  UPDATE public.invitations i
+  SET token_hash = p_token_hash, expires_at = statement_timestamp() + interval '7 days'
+  WHERE i.organization_id = p_organization_id AND i.expires_at <= statement_timestamp()
+  RETURNING i.membership_id, i.expires_at INTO v_membership_id, v_expires_at;
+  IF NOT FOUND THEN
+    RETURN QUERY SELECT 'not_expired'::text, NULL::uuid, NULL::timestamptz;
+    RETURN;
+  END IF;
+
+  INSERT INTO public.audit_events
+    (organization_id, actor_operator_id, action, target_type, target_id, request_id)
+  VALUES
+    (p_organization_id, v_operator_id, 'invitation.reissued', 'membership',
+     v_membership_id, nullif(current_setting('lumora.request_id', true), ''));
+  RETURN QUERY SELECT 'reissued'::text, v_membership_id, v_expires_at;
 END
 $$;
 
@@ -583,7 +690,8 @@ $$;
 CREATE POLICY administrator_insert ON public.memberships FOR INSERT TO lumora_api
   WITH CHECK (organization_id = (SELECT app.organization_id())
     AND (SELECT app.is_administrator())
-    AND user_id IS NULL);
+    AND user_id IS NULL
+    AND invited_by = (SELECT app.membership_id()));
 CREATE POLICY administrator_insert ON public.access_grants FOR INSERT TO lumora_api
   WITH CHECK (organization_id = (SELECT app.organization_id())
     AND (SELECT app.is_administrator())
@@ -611,13 +719,16 @@ CREATE POLICY functions_select ON public.organizations FOR SELECT TO lumora_func
 CREATE POLICY functions_select ON public.invitations FOR SELECT TO lumora_functions USING (true);
 CREATE POLICY functions_insert ON public.organizations FOR INSERT TO lumora_functions WITH CHECK (true);
 CREATE POLICY functions_insert ON public.memberships FOR INSERT TO lumora_functions
-  WITH CHECK (role = 'administrator' AND user_id IS NULL);
+  WITH CHECK (role = 'administrator' AND user_id IS NULL AND invited_by IS NULL);
 CREATE POLICY functions_update ON public.memberships FOR UPDATE TO lumora_functions
   USING (user_id IS NULL) WITH CHECK (user_id = app.user_id());
 CREATE POLICY functions_insert ON public.invitations FOR INSERT TO lumora_functions WITH CHECK (true);
+CREATE POLICY functions_update ON public.invitations FOR UPDATE TO lumora_functions
+  USING (expires_at <= statement_timestamp())
+  WITH CHECK (expires_at > statement_timestamp());
 CREATE POLICY functions_delete ON public.invitations FOR DELETE TO lumora_functions USING (true);
 CREATE POLICY functions_insert ON public.audit_events FOR INSERT TO lumora_functions
-  WITH CHECK (action IN ('organization.created', 'invitation.accepted'));
+  WITH CHECK (action IN ('organization.created', 'invitation.accepted', 'invitation.reissued'));
 CREATE POLICY functions_insert ON public.platform_audit_events FOR INSERT TO lumora_functions
   WITH CHECK (operator_id = app.operator_id());
 
@@ -641,7 +752,7 @@ GRANT USAGE ON SCHEMA public, app TO lumora_api, lumora_functions;
 GRANT SELECT, INSERT (issuer, subject, console_language), UPDATE (console_language)
   ON public.users TO lumora_api;
 GRANT SELECT ON public.organizations, public.platform_operators TO lumora_api;
-GRANT SELECT, INSERT (organization_id, name, role), UPDATE (name, role), DELETE
+GRANT SELECT, INSERT (organization_id, name, role, invited_by), UPDATE (name, role), DELETE
   ON public.memberships TO lumora_api;
 GRANT SELECT, INSERT, DELETE ON public.membership_venues TO lumora_api;
 GRANT SELECT (organization_id, membership_id, expires_at),
@@ -667,8 +778,8 @@ GRANT SELECT,
 GRANT SELECT ON public.users, public.platform_operators, public.access_grants,
   public.membership_venues TO lumora_functions;
 GRANT SELECT, INSERT ON public.organizations TO lumora_functions;
-GRANT SELECT, INSERT, UPDATE (user_id) ON public.memberships TO lumora_functions;
-GRANT SELECT, INSERT, DELETE ON public.invitations TO lumora_functions;
+GRANT SELECT, INSERT, UPDATE (user_id, invited_by) ON public.memberships TO lumora_functions;
+GRANT SELECT, INSERT, UPDATE (token_hash, expires_at), DELETE ON public.invitations TO lumora_functions;
 GRANT INSERT ON public.audit_events, public.platform_audit_events TO lumora_functions;
 
 -- The new owner needs CREATE on the schema only while ownership changes.

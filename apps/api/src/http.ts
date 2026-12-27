@@ -17,10 +17,13 @@ export class SchemaPipe<T> implements PipeTransform<unknown, T> {
   }
 }
 
+/** Lowercase, like the database prints it, so equal IDs are equal strings. */
+export const uuid = z.uuid().transform((value) => value.toLowerCase());
+
 /** A malformed ID cannot belong to a resource, so it is simply not found. */
 export const idPipe: PipeTransform<unknown, string> = {
   transform: (value) => {
-    const result = z.uuid().safeParse(value);
+    const result = uuid.safeParse(value);
     if (!result.success) throw new ApiError('not_found');
     return result.data;
   },
@@ -51,25 +54,29 @@ export const line = (maxCharacters: number) =>
 /** An instant with `Z` or an offset, as required by decision 0004. */
 export const instant = z.iso
   .datetime({ offset: true })
-  .transform((value) => new Date(value));
+  .transform((value) => new Date(value))
+  .refine((value) => {
+    // The database and the JSON format do not cover every year of a Date.
+    const year = value.getUTCFullYear();
+    return year >= 1970 && year <= 9999;
+  });
 
 export const uniqueIds = z
-  .array(z.uuid())
+  .array(uuid)
   .max(500)
   .superRefine((ids, context) => {
     const seen = new Set<string>();
     ids.forEach((id, index) => {
-      if (seen.has(id.toLowerCase())) {
+      if (seen.has(id)) {
         context.addIssue({
           code: 'custom',
           path: [index],
           ...issue('duplicate_value'),
         });
       }
-      seen.add(id.toLowerCase());
+      seen.add(id);
     });
-  })
-  .transform((ids) => ids.map((id) => id.toLowerCase()));
+  });
 
 /** Rejects a PATCH without any field. */
 export const atLeastOneField = (value: object) =>
@@ -114,7 +121,7 @@ export interface Position {
   id: string;
 }
 
-const positionSchema = z.tuple([z.iso.datetime(), z.uuid()]);
+const positionSchema = z.tuple([instant, uuid]);
 
 export function readCursor(cursor: string | undefined): Position | null {
   if (cursor === undefined) return null;
@@ -122,7 +129,7 @@ export function readCursor(cursor: string | undefined): Position | null {
     const [createdAt, id] = positionSchema.parse(
       JSON.parse(Buffer.from(cursor, 'base64url').toString()),
     );
-    return { createdAt: new Date(createdAt), id };
+    return { createdAt, id };
   } catch {
     throw invalidField('cursor', 'invalid_value');
   }

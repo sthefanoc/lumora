@@ -11,7 +11,7 @@ import {
   Query,
   Req,
 } from '@nestjs/common';
-import type { Prisma } from '@lumora/db';
+import { isLastAdministratorError, type Prisma } from '@lumora/db';
 import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { Config } from '../config.ts';
@@ -55,7 +55,9 @@ const present = (membership: Membership) => ({
   userId: membership.userId,
   name: membership.name,
   role: membership.role,
-  venueIds: membership.venues.map(({ venueId }) => venueId),
+  venueIds: assignedVenueIds(membership),
+  /** Membership of the inviter while the invitation is open. */
+  invitedBy: membership.invitedBy,
   status: membership.userId === null ? 'invited' : 'active',
   invitationExpiresAt: membership.invitation?.expiresAt ?? null,
   createdAt: membership.createdAt,
@@ -104,7 +106,12 @@ export class MembershipsController {
       scope.requireAdministrator();
       const { transaction, organizationId } = scope;
       const { id: membershipId } = await transaction.membership.create({
-        data: { organizationId, name: input.name, role: input.role },
+        data: {
+          organizationId,
+          name: input.name,
+          role: input.role,
+          invitedBy: await scope.membershipId(),
+        },
         select: { id: true },
       });
       await assignVenues(scope, membershipId, input.role, input.venueIds);
@@ -135,33 +142,35 @@ export class MembershipsController {
     return this.#tenancy.organization(request, async (scope) => {
       scope.requireAdministrator();
       await lockMemberships(scope);
+      const { transaction, organizationId } = scope;
       const before = await find(scope, id);
       const newRole = input.role ?? (before.role as z.infer<typeof role>);
-      if (newRole !== 'administrator') await keepAdministrator(scope, before);
+      const venueIds =
+        input.venueIds ??
+        (newRole === 'administrator' ? [] : assignedVenueIds(before));
 
-      if (newRole !== before.role) {
-        await scope.transaction.membership.updateMany({
-          where: { organizationId: scope.organizationId, id },
-          data: { role: newRole },
-        });
-      }
-      if (input.venueIds !== undefined || newRole === 'administrator') {
-        await scope.transaction.membershipVenue.deleteMany({
-          where: { organizationId: scope.organizationId, membershipId: id },
-        });
-        await assignVenues(scope, id, newRole, input.venueIds ?? []);
-      }
-      const after = await find(scope, id);
+      await transaction.membershipVenue.deleteMany({
+        where: { organizationId, membershipId: id },
+      });
+      await assignVenues(scope, id, newRole, venueIds);
+      if (newRole !== 'administrator') await endDelegations(scope, before);
       await scope.audit({
         action: 'membership.updated',
         targetType: 'membership',
         targetId: id,
-        details: {
-          role: after.role,
-          venueIds: after.venues.map(({ venueId }) => venueId),
-        },
+        details: { role: newRole, venueIds },
       });
-      return present(after);
+      // Last, because the caller may give up their own rights with it.
+      await keepAdministrator(
+        transaction.membership.updateMany({
+          where: { organizationId, id },
+          data: { role: newRole },
+        }),
+      );
+      return {
+        ...present({ ...before, role: newRole }),
+        venueIds,
+      };
     });
   }
 
@@ -173,10 +182,7 @@ export class MembershipsController {
       scope.requireAdministrator();
       await lockMemberships(scope);
       const membership = await find(scope, id);
-      await keepAdministrator(scope, membership);
-      await scope.transaction.membership.deleteMany({
-        where: { organizationId: scope.organizationId, id },
-      });
+      await endDelegations(scope, membership);
       await scope.audit({
         action: 'membership.removed',
         targetType: 'membership',
@@ -184,6 +190,12 @@ export class MembershipsController {
         // The restore procedure needs the user if the membership is lost.
         details: { userId: membership.userId },
       });
+      // Last, because the caller may remove their own membership.
+      await keepAdministrator(
+        scope.transaction.membership.deleteMany({
+          where: { organizationId: scope.organizationId, id },
+        }),
+      );
     });
   }
 }
@@ -222,28 +234,74 @@ async function assignVenues(
   });
 }
 
-/** Two administrators who remove each other must not both succeed. */
+const assignedVenueIds = (membership: Membership) =>
+  membership.venues.map(({ venueId }) => venueId);
+
+/**
+ * Withdraws the open invitations and operator grants of an administrator who
+ * loses that role. The database does not honor either one afterwards, also if
+ * a concurrent request adds one. This step records what ended.
+ */
+async function endDelegations(
+  scope: TenantScope,
+  membership: Membership,
+): Promise<void> {
+  const { transaction, organizationId } = scope;
+  if (membership.role !== 'administrator' || membership.userId === null) return;
+
+  // One statement, so a member who joins at the same moment is kept.
+  const invited = await transaction.$queryRaw<{ id: string }[]>`
+    DELETE FROM memberships
+    WHERE organization_id = ${organizationId}::uuid
+      AND invited_by = ${membership.id}::uuid AND user_id IS NULL
+    RETURNING id`;
+  for (const { id } of invited) {
+    await scope.audit({
+      action: 'membership.removed',
+      targetType: 'membership',
+      targetId: id,
+      details: { userId: null, invitedBy: membership.id },
+    });
+  }
+
+  const now = new Date();
+  const grants = await transaction.accessGrant.updateManyAndReturn({
+    where: {
+      organizationId,
+      grantedBy: membership.userId,
+      endedAt: null,
+      expiresAt: { gt: now },
+    },
+    data: { endedAt: now },
+    select: { id: true },
+  });
+  for (const { id } of grants) {
+    await scope.audit({
+      action: 'access_grant.ended',
+      targetType: 'access_grant',
+      targetId: id,
+    });
+  }
+}
+
+/** Serializes changes, so each one sees the result of the one before. */
 async function lockMemberships({
   transaction,
   organizationId,
 }: TenantScope): Promise<void> {
   await transaction.$executeRaw`
-    SELECT pg_advisory_xact_lock(hashtextextended('memberships ' || ${organizationId}, 0))`;
+    SELECT pg_advisory_xact_lock(
+      hashtextextended('memberships ' || ${organizationId}::uuid::text, 0))`;
 }
 
-/** An organization without an administrator could not recover by itself. */
-async function keepAdministrator(
-  { transaction, organizationId }: TenantScope,
-  membership: Membership,
-): Promise<void> {
-  if (membership.role !== 'administrator' || membership.userId === null) return;
-  const others = await transaction.membership.count({
-    where: {
-      organizationId,
-      role: 'administrator',
-      userId: { not: null },
-      id: { not: membership.id },
-    },
-  });
-  if (others === 0) throw new ApiError('last_administrator');
+/** The database enforces the rule. This only translates its refusal. */
+async function keepAdministrator(change: Promise<unknown>): Promise<void> {
+  try {
+    await change;
+  } catch (error) {
+    if (isLastAdministratorError(error)) {
+      throw new ApiError('last_administrator');
+    }
+    throw error;
+  }
 }

@@ -42,6 +42,23 @@ export async function createOrganization(
   return row;
 }
 
+export type ReissueOutcome =
+  | { outcome: 'reissued'; membershipId: string; invitationExpiresAt: Date }
+  | { outcome: 'unknown' | 'has_member' | 'not_expired' };
+
+export async function reissueFirstInvitation(
+  transaction: Transaction,
+  input: { organizationId: string; tokenHash: Uint8Array },
+): Promise<ReissueOutcome> {
+  const [row] = await transaction.$queryRaw<ReissueOutcome[]>(Prisma.sql`
+    SELECT outcome, membership_id AS "membershipId",
+      invitation_expires_at AS "invitationExpiresAt"
+    FROM app.reissue_first_invitation(
+      ${input.organizationId}::uuid, ${input.tokenHash}::bytea)`);
+  if (!row) throw new Error('reissue_first_invitation returned no row');
+  return row;
+}
+
 export interface OrganizationSummary {
   id: string;
   name: string;
@@ -58,4 +75,13 @@ export function listOrganizations(
     FROM app.list_organizations(
       ${after?.createdAt ?? null}::timestamptz, ${after?.id ?? null}::uuid,
       ${limit}::integer)`);
+}
+
+/** The database refused to remove the last active administrator. */
+export function isLastAdministratorError(error: unknown): boolean {
+  if (!(error instanceof Prisma.PrismaClientKnownRequestError)) return false;
+  const { driverAdapterError } = (error.meta ?? {}) as {
+    driverAdapterError?: { cause?: { originalCode?: string } };
+  };
+  return driverAdapterError?.cause?.originalCode === 'LU001';
 }

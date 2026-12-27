@@ -18,7 +18,19 @@ if (url && command === 'list' && issuer === undefined) {
   rest.length === 0
 ) {
   const change = command === 'add' ? addOperator : removeOperator;
-  console.log(await change(url, { issuer, subject }));
+  const targetId = await change(url, { issuer, subject });
+  // Keep this line with the API's log. The restore procedure needs it.
+  console.log(
+    JSON.stringify({
+      time: Date.now(),
+      audit: {
+        action: command === 'add' ? 'operator.added' : 'operator.removed',
+        targetType: 'operator',
+        targetId,
+      },
+      msg: 'audit',
+    }),
+  );
 } else {
   console.error(usage);
   process.exitCode = 2;

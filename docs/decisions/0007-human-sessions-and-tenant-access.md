@@ -11,7 +11,9 @@
 - Console language is saved in the user record. Before sign-in it follows a supported browser language, otherwise `pt-BR`.
 - Creating a membership returns a single-use invitation link, valid for seven days, which the administrator sends. Lumora sends no email in v1.
 - An invited membership exists before it has a user. It carries a name that the administrator enters, because the API stores no name or address from the identity provider.
-- The last active administrator of an organization cannot be removed or become an editor.
+- The last active administrator of an organization cannot be removed or become an editor. The database enforces this, also for concurrent requests.
+- An invitation and an operator grant depend on the administrator who gave them. Removing or demoting that person withdraws their open invitations and ends their open grants. Otherwise they could return through their own invitation.
+- An operator can replace the first administrator's invitation after it has expired, only while the organization has no member. Afterwards only an administrator can invite. The replacement is audited.
 - A user is identified by issuer and subject together. Accounts of the test issuer therefore never match in another environment.
 - Operators are listed in a platform table that only a deployment command can change. Every operator action requires MFA, like administrator actions.
 - The API and worker use database roles that do not own tables and cannot bypass row-level security. Every transaction sets exactly one context. Policies deny access when none is set.
@@ -35,11 +37,12 @@
 | Issue device token | API, after a valid signature | Stores one token hash for a confirmed binding |
 | Resolve device token | API | Returns the binding, screen and organization of one token hash |
 | Claim job | Worker | Leases one job and returns it with its organization |
+| Reissue first invitation | Operator | Replaces the expired invitation of an organization without a member, and returns its membership ID and expiry |
 | Create or list organizations | Operator | Creates an organization and first invitation, or returns IDs, names and dates |
 | Read device health | Operator | Returns binding, organization and screen IDs, last contact and diagnostics, without names or content |
 | Revoke binding | Operator | Revokes one binding and records the reason |
 
-- Row policies also call helpers that read a user, membership, assignment, operator or grant before the policies of those tables could allow it. They take no input and return only facts about the current context: user, operator, access and assigned venues.
+- Row policies also call helpers that read a user, membership, assignment, operator or grant before the policies of those tables could allow it. They take no input and return only facts about the current context: user, operator, access, membership and assigned venues. The trigger that keeps the last administrator also runs with these rights, because it must see every membership.
 - These functions and helpers belong to a separate role that cannot sign in and cannot bypass row-level security. Policies grant it only the tables and actions listed. They fix the search path and use no dynamic SQL. Operator functions check the platform table themselves and write an audit entry.
 - Venue limits are enforced in row policies as well as in the API. Only administrators change venues, screens and groups. Venues, screens, groups, bindings, notices, publications, heartbeats and playback are venue-scoped.
 - A request without the organization header uses the caller's only membership. With several memberships the API returns 422.

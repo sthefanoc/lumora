@@ -9,15 +9,19 @@ import {
   readCursor,
   SchemaPipe,
   toPage,
+  uuid,
 } from '../http.ts';
 import { Tenancy } from '../tenancy.ts';
 
 const querySchema = z.strictObject({
   ...pageFields,
   format: z.enum(['json', 'csv']).default('json'),
-  action: z.string().max(100).optional(),
-  actorId: z.uuid().optional(),
-  targetId: z.uuid().optional(),
+  action: z
+    .string()
+    .regex(/^[a-z_.]{1,100}$/)
+    .optional(),
+  actorId: uuid.optional(),
+  targetId: uuid.optional(),
   /** Inclusive start and exclusive end. */
   from: instant.optional(),
   to: instant.optional(),

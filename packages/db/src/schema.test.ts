@@ -4,30 +4,31 @@ import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { assertRuntimeRole, createDatabase } from './client.ts';
 import { prisma } from './deploy.ts';
+import { findSchemaProblems } from './guard.ts';
 import { breakingStatements } from './migrations.ts';
+import { tables } from './tables.ts';
 import { createTestDatabase, type TestDatabase } from './testing.ts';
 
 // Rules that also hold for the tables and functions of later tasks. Extend a
 // list only together with decision 0007.
 
-/** Tables whose rows belong to no single organization. */
-const globalTables = [
-  'organizations',
-  'platform_audit_events',
-  'platform_operators',
-  'users',
-];
+/** Every schema that is not part of PostgreSQL. */
+const applicationSchema = `pronamespace::regnamespace::text !~ '^(pg_|information_schema$)'`;
 
 const contextHelpers = [
   'app.access()',
   'app.assigned_venue_ids()',
+  'app.membership_id()',
   'app.operator_id()',
   'app.user_id()',
 ];
+/** Triggers that need to see rows which the caller cannot. */
+const triggers = ['app.keep_administrator()'];
 const restrictedFunctions = [
   'app.accept_invitation(bytea)',
   'app.create_organization(text,text,bytea)',
   'app.list_organizations(timestamp with time zone,uuid,integer)',
+  'app.reissue_first_invitation(uuid,bytea)',
 ];
 
 let test: TestDatabase;
@@ -78,52 +79,149 @@ describe('migrations', () => {
 });
 
 describe('row-level security', () => {
-  it('is enabled and forced on every table', async () => {
-    expect(
-      await column(`
-        SELECT relname AS value FROM pg_class
-        WHERE relnamespace = 'public'::regnamespace
-          AND relkind IN ('r', 'p') AND relname <> '_prisma_migrations'
-          AND NOT (relrowsecurity AND relforcerowsecurity)`),
-    ).toEqual([]);
+  it('confines every table to its classified scope', async () => {
+    expect(await findSchemaProblems(admin, tables)).toEqual([]);
   });
 
-  it('has no view, which would read with the rights of its owner', async () => {
-    expect(
-      await column(`
-        SELECT relname AS value FROM pg_class
-        WHERE relnamespace IN ('public'::regnamespace, 'app'::regnamespace)
-          AND relkind IN ('v', 'm')`),
-    ).toEqual([]);
+  const table = `CREATE TABLE public.notices (
+      organization_id uuid NOT NULL REFERENCES public.organizations (id),
+      venue_id uuid NOT NULL, id uuid NOT NULL, PRIMARY KEY (organization_id, id));
+    ALTER TABLE public.notices ENABLE ROW LEVEL SECURITY;
+    ALTER TABLE public.notices FORCE ROW LEVEL SECURITY;`;
+  const policy = (expression: string, to = 'lumora_api', kind = 'SELECT') =>
+    `${table} CREATE POLICY p ON public.notices FOR ${kind} TO ${to}
+      ${kind === 'INSERT' ? 'WITH CHECK' : 'USING'} (${expression});`;
+  const inOrganization = 'organization_id = (SELECT app.organization_id())';
+  const assigned = 'venue_id = ANY ((SELECT app.assigned_venue_ids())::uuid[])';
+  const venueForm = `${inOrganization}
+    AND ((SELECT app.reads_all_venues()) OR ${assigned})`;
+
+  /** Applies a change, checks the schema and undoes the change. */
+  async function problemsAfter(
+    sql: string,
+    added: Partial<typeof tables> = { notices: { scope: 'venue' } },
+  ): Promise<string[]> {
+    await admin.query('BEGIN');
+    try {
+      await admin.query(sql);
+      return await findSchemaProblems(admin, {
+        ...tables,
+        ...added,
+      } as typeof tables);
+    } finally {
+      await admin.query('ROLLBACK');
+    }
+  }
+
+  it.each([
+    ['venue form', policy(venueForm)],
+    [
+      'administrator form',
+      policy(
+        `${inOrganization} AND (SELECT app.is_administrator())`,
+        'lumora_api',
+        'INSERT',
+      ),
+    ],
+    ['narrower form', policy(`${venueForm} AND id IS NOT NULL`)],
+    ['no policy', table],
+  ])('accepts a new table with the %s', async (_, sql) => {
+    expect(await problemsAfter(sql)).toEqual([]);
   });
 
-  it('gives every tenant table a primary key that starts with the organization', async () => {
-    expect(
-      await column(`
-        SELECT c.relname AS value FROM pg_class c
-        WHERE c.relnamespace = 'public'::regnamespace
-          AND c.relkind IN ('r', 'p') AND c.relname <> '_prisma_migrations'
-          AND NOT EXISTS (
-            SELECT FROM pg_index i
-            JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = i.indkey[0]
-            WHERE i.indrelid = c.oid AND i.indisprimary
-              AND a.attname = 'organization_id')
-        ORDER BY 1`),
-    ).toEqual(globalTables);
-  });
-
-  it('includes the organization in every foreign key between tenant tables', async () => {
-    expect(
-      await column(`
-        SELECT f.conname AS value FROM pg_constraint f
-        JOIN pg_class target ON target.oid = f.confrelid
-        WHERE f.contype = 'f'
-          AND target.relname NOT IN ('platform_operators', 'users')
-          AND NOT EXISTS (
-            SELECT FROM pg_attribute a
-            WHERE a.attrelid = f.conrelid AND a.attnum = ANY (f.conkey)
-              AND a.attname = 'organization_id')`),
-    ).toEqual([]);
+  it.each<[string, string, string, Partial<typeof tables>?]>([
+    ['is not classified', policy(venueForm), 'not classified', {}],
+    ['is open to everyone', policy('true'), 'not a standard form'],
+    [
+      'accepts any new row',
+      policy('true', 'lumora_api', 'INSERT'),
+      'not a standard form',
+    ],
+    [
+      'accepts any change',
+      policy(venueForm, 'lumora_api', 'UPDATE').replace(
+        /;$/,
+        ' WITH CHECK (true);',
+      ),
+      'not a standard form',
+    ],
+    [
+      'adds an alternative',
+      policy(`(${venueForm}) OR true`),
+      'not a standard form',
+    ],
+    [
+      'adds an alternative first',
+      policy(`true OR (${venueForm})`),
+      'not a standard form',
+    ],
+    [
+      'hides an alternative',
+      policy(`(${inOrganization} OR true) AND (SELECT app.reads_all_venues())`),
+      'not a standard form',
+    ],
+    ['ignores the venue', policy(inOrganization), 'not a standard form'],
+    ['ignores the organization', policy(assigned), 'not a standard form'],
+    ['has a policy for the public', policy('true', 'PUBLIC'), 'unknown role'],
+    [
+      'hides its venue',
+      policy(venueForm),
+      'venue column',
+      { notices: { scope: 'organization' } },
+    ],
+    [
+      'is not forced',
+      table.replace(/ALTER TABLE \S+ FORCE.*;$/, ''),
+      'not enabled and forced',
+    ],
+    [
+      'is open to another role',
+      `${table} GRANT SELECT ON public.notices TO PUBLIC;`,
+      'unknown role',
+    ],
+    [
+      'grants a column to another role',
+      `${table} GRANT SELECT (id) ON public.notices TO PUBLIC;`,
+      'unknown role',
+    ],
+    [
+      'has no organization in its key',
+      table.replace('(organization_id, id)', '(id)'),
+      'primary key',
+    ],
+    [
+      'refers to a venue without the organization',
+      `${table} CREATE UNIQUE INDEX ON public.screens (id);
+      ALTER TABLE public.notices ADD CONSTRAINT f FOREIGN KEY (id) REFERENCES public.screens (id);`,
+      'foreign key without',
+    ],
+    [
+      'is in another schema',
+      'CREATE SCHEMA other; CREATE TABLE other.notices (id uuid);',
+      'other.notices: not classified',
+      {},
+    ],
+    [
+      'is a view',
+      'CREATE VIEW app.notices AS SELECT * FROM public.venues;',
+      'app.notices: not classified',
+      {},
+    ],
+    ['was removed', 'SELECT 1;', 'does not exist'],
+    [
+      'opens an existing table',
+      'CREATE POLICY p ON public.venues TO lumora_api USING (true);',
+      'public.venues p',
+      {},
+    ],
+    [
+      'has an exception that ignores the context',
+      policy('true'),
+      'does not use the context',
+      { notices: { scope: 'venue', exceptions: { p: 'x' } } },
+    ],
+  ])('rejects a table that %s', async (_, sql, problem, added) => {
+    expect((await problemsAfter(sql, added)).join('\n')).toContain(problem);
   });
 
   it('is not bypassed by a role of the application', async () => {
@@ -141,17 +239,13 @@ describe('row-level security', () => {
     ).toEqual([]);
   });
 
-  it('gives the public no privilege on tables or functions', async () => {
+  it('gives the public no privilege on functions', async () => {
     expect(
       await column(`
         SELECT oid::regprocedure::text AS value FROM pg_proc
-        WHERE pronamespace = 'app'::regnamespace
+        WHERE ${applicationSchema}
           AND EXISTS (SELECT FROM aclexplode(coalesce(proacl, acldefault('f', proowner)))
-                      WHERE grantee = 0)
-        UNION ALL
-        SELECT relname FROM pg_class
-        WHERE relnamespace = 'public'::regnamespace
-          AND EXISTS (SELECT FROM aclexplode(relacl) WHERE grantee = 0)`),
+                      WHERE grantee = 0)`),
     ).toEqual([]);
   });
 });
@@ -161,16 +255,15 @@ describe('functions with the rights of their owner', () => {
     expect(
       await column(`
         SELECT oid::regprocedure::text AS value FROM pg_proc
-        WHERE pronamespace IN ('app'::regnamespace, 'public'::regnamespace)
-          AND prosecdef ORDER BY 1`),
-    ).toEqual([...contextHelpers, ...restrictedFunctions].sort());
+        WHERE ${applicationSchema} AND prosecdef ORDER BY 1`),
+    ).toEqual([...contextHelpers, ...triggers, ...restrictedFunctions].sort());
   });
 
   it('belong to lumora_functions, fix the search path and use no dynamic SQL', async () => {
     expect(
       await column(`
         SELECT oid::regprocedure::text AS value FROM pg_proc
-        WHERE prosecdef AND pronamespace = 'app'::regnamespace
+        WHERE prosecdef AND ${applicationSchema}
           AND NOT (proowner = 'lumora_functions'::regrole
             AND proconfig @> ARRAY['search_path=pg_catalog, pg_temp']
             AND prosrc !~* '\\mexecute\\M')`),

@@ -29,7 +29,9 @@ The API reads environment variables at start and refuses an invalid configuratio
 - Memberships, grants and the audit history are visible to administrators and to operators with a grant.
 - A resource that the caller cannot see answers 404, also when the ID exists or is malformed. A forbidden action on a visible resource answers 403.
 - A change to a role, assignment or grant applies to the next database statement.
-- The last active administrator cannot be removed or become an editor.
+- The last active administrator cannot be removed or become an editor. A trigger in the database enforces this.
+- Removing or demoting an administrator also withdraws the open invitations they created and ends the grants they gave. `invitedBy` names the inviter's membership while an invitation is open.
+- POST `/v1/organizations/{id}/administrator-invitation` lets an operator replace the first administrator's invitation. It works only after that invitation has expired and while the organization has no member.
 
 ## Requests and errors
 
@@ -46,7 +48,7 @@ An error has a stable `code`, `fieldErrors` with a `path` and `code` each, and t
 | 401 | `invalid_token` |
 | 403 | `forbidden`, `mfa_required` |
 | 404 | `not_found` |
-| 409 | `already_member`, `last_administrator` |
+| 409 | `already_member`, `invitation_not_expired`, `last_administrator`, `organization_has_member` |
 | 412 | `version_mismatch` |
 | 413, 415 | `payload_too_large`, `unsupported_media_type` |
 | 422 | `invalid_request`, `organization_required` |
@@ -59,7 +61,9 @@ The field codes are `required`, `invalid_value`, `too_short`, `too_long`, `unkno
 ## Logs and audit history
 
 - The log is JSON on standard output. A request entry holds the method, route pattern, status, duration and request ID. Tokens, headers, addresses, queries, bodies and messages of errors never enter it.
-- Every audited action is stored in `audit_events` and, after the commit, logged with the same identifiers. The [restore procedure](decisions/0003-generations-renewal-and-restore.md) uses that copy, so keep it outside the database.
+- Every audited action of the API is stored and, after the commit, logged with the same identifiers. Actions in an organization are in `audit_events`. The list of organizations and changes to operators are in `platform_audit_events`. The operator command prints its entry, so add that line to the log.
+- A denied operator request for an organization stores nothing. The log names it with the operator, organization and grant IDs, the route and the error code in `denied`. A request that fails validation before the access check has only its request entry.
+- The [restore procedure](decisions/0003-generations-renewal-and-restore.md) uses the logged copy, so keep it outside the database.
 - Audit details hold identifiers, roles and names of changed fields, never authored text or names of people.
 
 ## Database roles
@@ -98,5 +102,7 @@ pnpm exec prisma migrate diff --from-config-datasource --to-schema prisma/schema
 ```
 
 - Never edit a merged migration.
-- The prior release keeps running during a deployment and after a rollback. Add the new form first and remove the old form in a later release. That later migration needs a `-- contract: <reason>` comment. A test rejects other statements that drop, rename or tighten something.
+- The prior release keeps running during a deployment and after a rollback. Add the new form first and remove the old form in a later release. A test reports statements that drop, rename or tighten something, add a constraint, unique index or trigger, revoke a right, or drop or change a policy. Put a `-- contract: <reason>` comment directly before such a statement to accept it. Objects of the same migration are exempt.
+- The test does not read SQL that a `DO` block builds from text, and it does not notice a narrower `GRANT` or function. Review those by hand.
+- Add each new table to `packages/db/src/tables.ts` as `venue`, `organization` or `global`, with a reason for `global`. The tests fail for a table in any schema that is missing there, for a policy of the runtime role that does not start with the standard organization and access terms, and for a tenant table without rows in the isolation tests. A policy that differs needs a named exception with a reason.
 - Tests also check that the migrations produce the Prisma schema, that every table has forced row policies, that every tenant key and foreign key includes the organization, and that only the documented functions run with the rights of their owner.

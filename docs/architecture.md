@@ -46,6 +46,7 @@ Requests by people name their organization in the X-Organization-Id header. List
 | --- | --- |
 | GET, PATCH /me | Memberships and console language → updated user |
 | GET, POST /organizations | Operator only. Name and administrator's name → 201 organization and first administrator invitation |
+| POST /organizations/{id}/administrator-invitation | Operator only, while nobody has joined → replaces the expired first invitation |
 | GET /operator/devices | Operator only. Device health by organization and screen ID, without tenant content |
 | GET, POST /memberships | Name, role and venues → 201 membership and single-use invitation link |
 | PATCH, DELETE /memberships/{id} | Role or venues, or removal → effective on the next request |

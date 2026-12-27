@@ -71,8 +71,8 @@ export class TokenVerifier {
         clockTolerance: 5,
       },
     );
-    if (typeof payload.sub !== 'string' || payload.sub === '') {
-      throw new errors.JWTClaimValidationFailed('Empty subject', payload);
+    if (!isSubject(payload.sub)) {
+      throw new errors.JWTClaimValidationFailed('Invalid subject', payload);
     }
     return {
       issuer: this.#oidc.issuer,
@@ -114,6 +114,13 @@ export class TokenVerifier {
     return createRemoteJWKSet(keysUrl);
   }
 }
+
+/**
+ * OpenID Connect allows 255 characters. The database cannot store NUL, and
+ * would store different lone surrogates as the same text.
+ */
+const isSubject = (value: unknown): value is string =>
+  typeof value === 'string' && /^[^\p{Cc}\p{Cs}]{1,255}$/u.test(value);
 
 const PUBLIC = 'lumora:public';
 

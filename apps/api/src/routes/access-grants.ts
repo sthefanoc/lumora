@@ -22,13 +22,14 @@ import {
   pageSchema,
   SchemaPipe,
   toPage,
+  uuid,
 } from '../http.ts';
 import { Tenancy } from '../tenancy.ts';
 
 const MAX_DURATION_MS = 24 * 60 * 60 * 1000;
 
 const createSchema = z.strictObject({
-  operatorId: z.uuid(),
+  operatorId: uuid,
   expiresAt: instant,
 });
 

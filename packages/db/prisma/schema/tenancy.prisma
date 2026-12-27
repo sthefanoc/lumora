@@ -34,8 +34,12 @@ model Membership {
   userId         String?  @map("user_id") @db.Uuid
   name           String
   role           String
+  /// Membership of the inviter while the invitation is open.
+  invitedBy      String?  @map("invited_by") @db.Uuid
   createdAt      DateTime @default(dbgenerated("statement_timestamp()")) @map("created_at") @db.Timestamptz(3)
 
+  inviter      Membership?       @relation("inviter", fields: [organizationId, invitedBy], references: [organizationId, id], onDelete: Cascade, onUpdate: Restrict)
+  invited      Membership[]      @relation("inviter")
   organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   user         User?             @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   venues       MembershipVenue[]
@@ -44,6 +48,7 @@ model Membership {
   @@id([organizationId, id])
   @@unique([organizationId, userId])
   @@index([userId])
+  @@index([organizationId, invitedBy])
   @@map("memberships")
 }
 

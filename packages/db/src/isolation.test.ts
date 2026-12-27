@@ -12,9 +12,12 @@ import { addOperator, listOperators, removeOperator } from './deploy.ts';
 import {
   acceptInvitation,
   createOrganization,
+  isLastAdministratorError,
   listOrganizations,
+  reissueFirstInvitation,
 } from './functions.ts';
 import type { PrismaClient } from './generated/client.ts';
+import { tables } from './tables.ts';
 import { createTestDatabase, type TestDatabase } from './testing.ts';
 
 // Every query here runs as the runtime role. The superuser connection only
@@ -25,17 +28,13 @@ const person = (subject: string): Identity => ({ issuer, subject });
 const hash = (token: string) => createHash('sha256').update(token).digest();
 
 const operator = person('operator');
-const tenantTables = [
-  'organizations',
-  'memberships',
-  'membership_venues',
-  'access_grants',
-  'venues',
-  'screens',
-  'screen_groups',
-  'screen_group_members',
-  'audit_events',
-];
+/** Every table that belongs to an organization, also those of later tasks. */
+const tenantTables = Object.keys(tables).filter(
+  (name) => tables[name]?.scope !== 'global',
+);
+const venueTables = tenantTables.filter(
+  (name) => tables[name]?.scope === 'venue',
+);
 
 interface Tenant {
   id: string;
@@ -106,8 +105,10 @@ async function invite(
   token: string,
 ): Promise<string> {
   return inOrganization(administrator, organizationId, async (transaction) => {
+    const [inviter] = await transaction.$queryRaw<{ id: string }[]>`
+      SELECT app.membership_id() AS id`;
     const membership = await transaction.membership.create({
-      data: { organizationId, role, name: role },
+      data: { organizationId, role, name: role, invitedBy: inviter!.id },
     });
     await transaction.invitation.createMany({
       data: {
@@ -183,6 +184,20 @@ async function seedTenant(name: string): Promise<Tenant> {
       },
     });
   });
+  // Rows that the other steps do not leave behind.
+  const pending = await invite(administrator, id, 'editor', `${name}-pending`);
+  await inOrganization(administrator, id, async (transaction) => {
+    for (const venueId of venues) {
+      await transaction.membershipVenue.create({
+        data: { organizationId: id, membershipId: pending, venueId },
+      });
+    }
+  });
+  await admin.query(
+    `INSERT INTO access_grants (organization_id, operator_id, granted_by, expires_at, ended_at)
+     SELECT $1, $2, id, now() + interval '1 hour', now() FROM users WHERE subject = $3`,
+    [id, operatorId, administrator.subject],
+  );
   return {
     id,
     administrator,
@@ -271,6 +286,32 @@ async function grantAccess(
   return id;
 }
 
+describe('fixtures', () => {
+  it('fill every tenant table for both organizations and venues', async () => {
+    // Without rows the tests below would prove nothing about a table.
+    for (const table of tenantTables) {
+      const column = table === 'organizations' ? 'id' : 'organization_id';
+      for (const { id } of [a, b]) {
+        const { rowCount } = await admin.query(
+          `SELECT FROM public.${table} WHERE ${column} = $1`,
+          [id],
+        );
+        expect([table, rowCount]).not.toEqual([table, 0]);
+      }
+    }
+    for (const table of venueTables) {
+      const column = table === 'venues' ? 'id' : 'venue_id';
+      for (const venue of [...a.venues, ...b.venues]) {
+        const { rowCount } = await admin.query(
+          `SELECT FROM public.${table} WHERE ${column} = $1`,
+          [venue],
+        );
+        expect([table, rowCount]).not.toEqual([table, 0]);
+      }
+    }
+  });
+});
+
 describe('without a valid context', () => {
   it.each<[string, () => Settings]>([
     ['no context', () => ({})],
@@ -330,6 +371,7 @@ describe('without a valid context', () => {
 
 describe('identity context', () => {
   const people = `SELECT subject FROM users`;
+  const ownTables = ['organizations', 'memberships', 'membership_venues'];
 
   it('shows only the own user, memberships and organization names', async () => {
     const settings = as('identity', a.editor);
@@ -339,7 +381,9 @@ describe('identity context', () => {
     expect(await visible(settings, 'memberships')).toEqual([a.id]);
     expect(await visible(settings, 'membership_venues')).toEqual([a.id]);
     expect(await visible(settings, 'organizations')).toEqual([a.id]);
-    for (const table of tenantTables.slice(3)) {
+    for (const table of tenantTables.filter(
+      (name) => !ownTables.includes(name),
+    )) {
       expect([table, await visible(settings, table)]).toEqual([table, []]);
     }
     expect(
@@ -389,7 +433,7 @@ describe('administrator', () => {
     const settings = as('member', a.administrator, a.id);
     for (const table of tenantTables) {
       const organizations = await visible(settings, table);
-      if (table !== 'access_grants') expect(organizations).not.toHaveLength(0);
+      expect(organizations).not.toHaveLength(0);
       expect([table, organizations.filter((id) => id !== a.id)]).toEqual([
         table,
         [],
@@ -498,12 +542,17 @@ describe('editor', () => {
     expect(
       await ids('SELECT screen_id AS id FROM screen_group_members'),
     ).toEqual([a.screens[0]]);
-    for (const table of [
-      'memberships',
-      'membership_venues',
-      'access_grants',
-      'audit_events',
-    ]) {
+    for (const table of venueTables) {
+      const column = table === 'venues' ? 'id' : 'venue_id';
+      const { rows } = await query(
+        settings,
+        `SELECT ${column} AS venue FROM public.${table}`,
+      );
+      const other = rows.filter(({ venue }) => venue !== a.venues[0]);
+      expect([table, other]).toEqual([table, []]);
+    }
+    for (const table of tenantTables) {
+      if (table === 'organizations' || venueTables.includes(table)) continue;
       expect([table, await visible(settings, table)]).toEqual([table, []]);
     }
   });
@@ -732,6 +781,240 @@ describe('accept_invitation', () => {
   });
 });
 
+describe('last administrator', () => {
+  const remove = 'DELETE FROM memberships WHERE id = $1';
+
+  /** A tenant with two administrators, and connections as each of them. */
+  async function twoAdministrators(name: string) {
+    const tenant = await seedTenant(name);
+    const other = person(`${name}-other`);
+    const otherId = await invite(
+      tenant.administrator,
+      tenant.id,
+      'administrator',
+      `${name}-other`,
+    );
+    await signIn(other, (transaction) =>
+      acceptInvitation(transaction, hash(`${name}-other`)),
+    );
+    const { rows } = await admin.query<{ id: string }>(
+      `SELECT m.id FROM memberships m JOIN users u ON u.id = m.user_id
+       WHERE m.organization_id = $1 AND u.subject = $2`,
+      [tenant.id, tenant.administrator.subject],
+    );
+    return { tenant, other, otherId, firstId: rows[0]!.id };
+  }
+
+  it('cannot be removed or demoted, whatever the application checks', async () => {
+    const tenant = await seedTenant('single');
+    const settings = as('member', tenant.administrator, tenant.id);
+    for (const sql of [
+      `DELETE FROM memberships WHERE user_id IS NOT NULL`,
+      `UPDATE memberships SET role = 'editor' WHERE role = 'administrator'`,
+    ]) {
+      await expect(query(settings, sql)).rejects.toMatchObject({
+        code: 'LU001',
+      });
+    }
+    const error: unknown = await inOrganization(
+      tenant.administrator,
+      tenant.id,
+      (transaction) => transaction.membership.deleteMany(),
+    ).catch((reason: unknown) => reason);
+    expect(isLastAdministratorError(error)).toBe(true);
+  });
+
+  it.each([
+    ['remove', remove],
+    ['demote', `UPDATE memberships SET role = 'editor' WHERE id = $1`],
+  ])('stays when two %s each other', async (_, sql) => {
+    const { tenant, other, otherId, firstId } = await twoAdministrators(
+      `pair-${_}`,
+    );
+    const second = new pg.Client({ connectionString: test.apiUrl });
+    await second.connect();
+    const enter = async (client: pg.Client, identity: Identity, id: string) => {
+      await client.query('BEGIN');
+      const settings = as('member', identity, id);
+      for (const [name, value] of Object.entries(settings)) {
+        await client.query('SELECT set_config($1, $2, true)', [
+          `lumora.${name}`,
+          value,
+        ]);
+      }
+    };
+    try {
+      // The spelling of an ID must not matter.
+      await enter(runtime, tenant.administrator, tenant.id.toUpperCase());
+      await enter(second, other, tenant.id);
+      expect((await runtime.query(sql, [otherId])).rowCount).toBe(1);
+      const blocked = second.query(sql, [firstId]).then(
+        () => 'changed',
+        (error: { code: string }) => error.code,
+      );
+      // Give the second statement time to reach the lock.
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      await runtime.query('COMMIT');
+      expect(await blocked).toBe('LU001');
+    } finally {
+      await runtime.query('ROLLBACK');
+      await second.query('ROLLBACK');
+      await second.end();
+    }
+    const { rows } = await admin.query(
+      `SELECT id FROM memberships WHERE organization_id = $1
+         AND role = 'administrator' AND user_id IS NOT NULL`,
+      [tenant.id],
+    );
+    expect(rows).toEqual([{ id: firstId }]);
+  });
+
+  it.each([
+    ['removed', remove],
+    ['demoted', `UPDATE memberships SET role = 'editor' WHERE id = $1`],
+  ])('takes no invitation or grant along when %s', async (_, sql) => {
+    const { tenant, other, otherId } = await twoAdministrators(`gone-${_}`);
+    const token = `back-${_}`;
+    await invite(other, tenant.id, 'administrator', token);
+    await grantAccess({ ...tenant, administrator: other });
+    const settings = as('grant', operator, tenant.id);
+    expect(await visible(settings, 'venues')).toHaveLength(2);
+
+    // Only the database rules act here, not the clean-up of the API.
+    await inOrganization(tenant.administrator, tenant.id, (transaction) =>
+      transaction.$executeRawUnsafe(sql.replace('$1', `'${otherId}'`)),
+    );
+    expect(await visible(settings, 'venues')).toEqual([]);
+    expect(
+      await signIn(person(`${_}-again`), (transaction) =>
+        acceptInvitation(transaction, hash(token)),
+      ),
+    ).toMatchObject({ outcome: 'invalid' });
+  });
+
+  it('keeps members whom a removed administrator had invited', async () => {
+    const { tenant, other, otherId } = await twoAdministrators('inviter');
+    const id = await invite(other, tenant.id, 'editor', 'inviter-member');
+    const member = person('inviter-member');
+    await signIn(member, (transaction) =>
+      acceptInvitation(transaction, hash('inviter-member')),
+    );
+    await inOrganization(tenant.administrator, tenant.id, (transaction) =>
+      transaction.membership.deleteMany({ where: { id: otherId } }),
+    );
+    const { rowCount } = await admin.query(
+      'SELECT FROM memberships WHERE id = $1',
+      [id],
+    );
+    expect(rowCount).toBe(1);
+  });
+
+  it('cannot invite in the name of someone else', async () => {
+    const settings = as('member', a.administrator, a.id);
+    for (const inviter of [null, a.editorMembershipId]) {
+      await expect(
+        query(
+          settings,
+          `INSERT INTO memberships (organization_id, name, role, invited_by)
+           VALUES ($1, 'x', 'administrator', $2)`,
+          [a.id, inviter],
+        ),
+      ).rejects.toThrow('row-level security');
+    }
+  });
+});
+
+describe('reissue_first_invitation', () => {
+  const reissue = 'SELECT * FROM app.reissue_first_invitation($1, $2)';
+  const settings = as('identity', operator);
+
+  async function emptyOrganization(name: string, expired: boolean) {
+    const { id } = await withIdentity(
+      database,
+      { identity: operator },
+      (transaction) =>
+        createOrganization(transaction, {
+          name,
+          administratorName: name,
+          tokenHash: hash(name),
+        }),
+    );
+    if (expired) {
+      await admin.query(
+        `UPDATE invitations SET expires_at = now() - interval '1 second'
+         WHERE organization_id = $1`,
+        [id],
+      );
+    }
+    return id;
+  }
+
+  it('replaces an expired invitation and audits it', async () => {
+    const id = await emptyOrganization('reissue-expired', true);
+    const { rows } = await query(settings, reissue, [id, hash('new')]);
+    expect(rows).toEqual([
+      {
+        outcome: 'reissued',
+        membership_id: expect.any(String) as string,
+        invitation_expires_at: expect.any(Date) as Date,
+      },
+    ]);
+    const outcomes = await Promise.all(
+      ['new-1', 'new-2'].map((token) =>
+        withIdentity(database, { identity: operator }, (transaction) =>
+          reissueFirstInvitation(transaction, {
+            organizationId: id,
+            tokenHash: hash(token),
+          }),
+        ),
+      ),
+    );
+    expect(outcomes.map(({ outcome }) => outcome).sort()).toEqual([
+      'not_expired',
+      'reissued',
+    ]);
+    const events = await admin.query(
+      `SELECT actor_operator_id FROM audit_events
+       WHERE organization_id = $1 AND action = 'invitation.reissued'`,
+      [id],
+    );
+    expect(events.rows).toEqual([{ actor_operator_id: operatorId }]);
+  });
+
+  it('refuses a valid invitation, an organization with a member and an unknown one', async () => {
+    const open = await emptyOrganization('reissue-open', false);
+    // The organization has an expired invitation, but also members.
+    await admin.query(
+      `UPDATE invitations SET expires_at = now() - interval '1 second'
+       WHERE organization_id = $1`,
+      [b.id],
+    );
+    for (const [id, outcome] of [
+      [open, 'not_expired'],
+      [b.id, 'has_member'],
+      [randomUUID(), 'unknown'],
+    ]) {
+      const { rows } = await query(settings, reissue, [id, hash('x')]);
+      expect(rows).toEqual([
+        { outcome, membership_id: null, invitation_expires_at: null },
+      ]);
+    }
+  });
+
+  it('refuses everyone but an operator', async () => {
+    for (const other of [
+      {},
+      as('identity', a.administrator),
+      as('member', operator, a.id),
+      as('grant', operator, a.id),
+    ]) {
+      await expect(query(other, reissue, [a.id, hash('x')])).rejects.toThrow(
+        'platform operator',
+      );
+    }
+  });
+});
+
 describe('operator functions', () => {
   const list = 'SELECT * FROM app.list_organizations(NULL, NULL, 500)';
   const create = `SELECT * FROM app.create_organization('c', 'c', sha256('c'))`;
@@ -739,7 +1022,7 @@ describe('operator functions', () => {
   it('return only the documented fields', async () => {
     const settings = as('identity', operator);
     const listed = await query(settings, list);
-    expect(listed.rows).toEqual([
+    expect(listed.rows.slice(0, 2)).toEqual([
       { id: a.id, name: 'a', created_at: expect.any(Date) as Date },
       { id: b.id, name: 'b', created_at: expect.any(Date) as Date },
     ]);
@@ -760,7 +1043,7 @@ describe('operator functions', () => {
     const [first] = await page(null);
     const [second] = await page(first!);
     expect([first?.id, second?.id]).toEqual([a.id, b.id]);
-    expect(await page(second!)).toEqual([]);
+    expect(await page({ createdAt: new Date(), id: b.id })).toEqual([]);
   });
 
   it('write an audit entry for each call', async () => {

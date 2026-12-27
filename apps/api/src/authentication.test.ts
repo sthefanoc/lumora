@@ -42,6 +42,9 @@ describe('access token', () => {
     ['no subject', () => ({ sub: undefined })],
     ['an empty subject', () => ({ sub: '' })],
     ['a numeric subject', () => ({ sub: 7 })],
+    ['NUL in the subject', () => ({ sub: 'a\0b' })],
+    ['a lone surrogate in the subject', () => ({ sub: 'a\uD800' })],
+    ['a long subject', () => ({ sub: 'x'.repeat(256) })],
   ])('is rejected with %s', async (_, change) => {
     const claims = {
       ...service.issuer.accessClaims('changed', true),
@@ -144,6 +147,7 @@ describe('every route', () => {
       ['PATCH', '/me'],
       ['GET', '/organizations'],
       ['POST', '/organizations'],
+      ['POST', `/organizations/${id}/administrator-invitation`],
       ['POST', '/invitations/accept'],
       ['GET', '/memberships'],
       ['POST', '/memberships'],

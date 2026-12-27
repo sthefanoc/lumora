@@ -514,7 +514,136 @@ describe('memberships', () => {
   });
 });
 
+describe('loss of the administrator role', () => {
+  /** Adds an administrator who has an open invitation and an open grant. */
+  async function delegate(name: string) {
+    const tenant = await service.createTenant(operator, name);
+    const other = service.client(`${name}-other`);
+    const invited = await tenant.administrator.expect('POST', '/memberships', {
+      body: { name: 'x', role: 'administrator' },
+    });
+    await acceptInvitation(other, invited.invitationLink);
+    const pending = await other.expect('POST', '/memberships', {
+      body: { name: 'x', role: 'administrator' },
+    });
+    expect(pending).toMatchObject({ invitedBy: invited.id });
+    await other.expect('POST', '/access-grants', {
+      body: { operatorId, expiresAt: inHours(1) },
+    });
+    return { tenant, other, id: invited.id, pending };
+  }
+
+  const removal = (client: Client, id: string) =>
+    client.request('DELETE', `/memberships/${id}`);
+  const demotion = (client: Client, id: string) =>
+    client.request('PATCH', `/memberships/${id}`, { body: { role: 'editor' } });
+
+  it.each([
+    ['removal', removal],
+    ['demotion', demotion],
+  ])('by %s ends open invitations and grants', async (name, act) => {
+    const { tenant, other, id, pending } = await delegate(`ends-${name}`);
+    const read = () =>
+      operator.request('GET', '/venues', { organization: tenant.id });
+    expect((await read()).status).toBe(200);
+
+    expect((await act(tenant.administrator, id)).status).toBeLessThan(300);
+    expect(await read()).toMatchObject(notFound);
+    for (const person of [other, service.client(`${name}-again`)]) {
+      expect(
+        await person.request('POST', '/invitations/accept', {
+          body: { token: invitationToken(pending.invitationLink) },
+        }),
+      ).toMatchObject(notFound);
+    }
+    const events = async (action: string) =>
+      (
+        await tenant.administrator.expect(
+          'GET',
+          `/audit-events?action=${action}`,
+        )
+      ).items;
+    expect(await events('access_grant.ended')).toHaveLength(1);
+    expect(
+      (await events('membership.removed')).map(({ targetId }) => targetId),
+    ).toContain(pending.id);
+  });
+
+  it.each([
+    ['removal', removal],
+    ['demotion', demotion],
+  ])('by %s works for the own membership', async (name, act) => {
+    const { other, id } = await delegate(`own-${name}`);
+    expect((await act(other, id)).status).toBeLessThan(300);
+    expect((await other.request('GET', '/memberships')).status).toBe(
+      name === 'removal' ? 404 : 403,
+    );
+  });
+
+  it('leaves one administrator, however the organization ID is typed', async () => {
+    for (let round = 0; round < 8; round += 1) {
+      const { tenant, other, id } = await delegate(`case-${round}`);
+      const answers = await Promise.all([
+        tenant.administrator.request('DELETE', `/memberships/${id}`, {
+          organization: tenant.id,
+        }),
+        other.request(
+          'DELETE',
+          `/memberships/${tenant.administratorMembershipId.toUpperCase()}`,
+          { organization: tenant.id.toUpperCase() },
+        ),
+      ]);
+      expect(answers.map(({ status }) => status).sort()).toEqual([204, 404]);
+    }
+  }, 30_000);
+});
+
 describe('platform operator', () => {
+  it('replaces an expired first invitation while nobody has joined', async () => {
+    const created = await operator.expect('POST', '/organizations', {
+      body: { name: 'x', administratorName: 'x' },
+    });
+    const route = `/organizations/${created.id}/administrator-invitation`;
+    expect(await operator.request('POST', route)).toMatchObject({
+      status: 409,
+      body: { code: 'invitation_not_expired' },
+    });
+    await admin.query(
+      `UPDATE invitations SET expires_at = now() - interval '1 second'
+       WHERE organization_id = $1`,
+      [created.id],
+    );
+    for (const [client, answer] of [
+      [service.client('operator', { mfa: false }), mfaRequired],
+      [a.administrator, forbidden],
+    ] as const) {
+      expect(await client.request('POST', route)).toMatchObject(answer);
+    }
+    const { link } = (await operator.expect('POST', route)) as unknown as {
+      link: string;
+    };
+    const first = service.client('reissued-administrator');
+    const accept = (token: string) =>
+      first.request('POST', '/invitations/accept', { body: { token } });
+    expect(
+      await accept(invitationToken(created.administratorInvitation.link)),
+    ).toMatchObject(notFound);
+    expect(await accept(invitationToken(link))).toMatchObject({
+      status: 200,
+      body: { organizationId: created.id, role: 'administrator' },
+    });
+    expect(await operator.request('POST', route)).toMatchObject({
+      status: 409,
+      body: { code: 'organization_has_member' },
+    });
+    expect(
+      await operator.request(
+        'POST',
+        `/organizations/${unknownId}/administrator-invitation`,
+      ),
+    ).toMatchObject(notFound);
+  });
+
   it('creates and lists organizations without their content', async () => {
     const page = await operator.expect('GET', '/organizations?limit=2');
     expect(page.items).toEqual([
@@ -531,9 +660,10 @@ describe('platform operator', () => {
     ]);
     const next = await operator.expect(
       'GET',
-      `/organizations?limit=2&cursor=${page.nextCursor}`,
+      `/organizations?limit=100&cursor=${page.nextCursor}`,
     );
-    expect(next.items).toHaveLength(1);
+    expect(next.items).not.toHaveLength(0);
+    expect(ids(next)).not.toContain(b.id);
     expect(next.nextCursor).toBeNull();
   });
 
@@ -669,6 +799,49 @@ describe('access grant', () => {
     await a.administrator.expect('DELETE', route);
     expect(await read('/venues')).toMatchObject(notFound);
     expect((await a.administrator.request('DELETE', route)).status).toBe(204);
+  });
+
+  it('names the operator in the log when a request is denied', async () => {
+    const denials = () =>
+      service.logs
+        .map((line) => JSON.parse(line) as { denied?: object })
+        .flatMap(({ denied }) => denied ?? []);
+    const route = `/screens/${a.screens[0]}`;
+    const denial = {
+      operatorId,
+      organizationId: a.id,
+      method: 'GET',
+      route: '/v1/screens/:id',
+      resourceId: a.screens[0],
+    };
+    await read(route);
+    expect(denials().at(-1)).toEqual({
+      ...denial,
+      grantId: null,
+      code: 'not_found',
+    });
+
+    const { id } = await grant();
+    await read(`/screens/${b.screens[0]}`);
+    expect(denials().at(-1)).toEqual({
+      ...denial,
+      resourceId: b.screens[0],
+      grantId: id,
+      code: 'not_found',
+    });
+    await service
+      .client('operator', { mfa: false })
+      .request('GET', route, { organization: a.id });
+    expect(denials().at(-1)).toEqual({
+      ...denial,
+      grantId: id,
+      code: 'mfa_required',
+    });
+
+    const count = denials().length;
+    await a.editor.request('GET', '/memberships');
+    await b.administrator.request('GET', route, { organization: a.id });
+    expect(denials()).toHaveLength(count);
   });
 
   it('lasts at most 24 hours', async () => {
@@ -821,7 +994,16 @@ describe('venues, screens and groups', () => {
       cursor = page.nextCursor;
     } while (cursor);
     expect(seen).toEqual(ids(all));
-    for (const query of ['cursor=x', 'limit=0', 'limit=101', 'other=1']) {
+    const oldCursor = Buffer.from(
+      JSON.stringify(['0000-01-01T00:00:00Z', unknownId]),
+    ).toString('base64url');
+    for (const query of [
+      'cursor=x',
+      `cursor=${oldCursor}`,
+      'limit=0',
+      'limit=101',
+      'other=1',
+    ]) {
       expect(
         (await a.administrator.request('GET', `/venues?${query}`)).status,
       ).toBe(422);
@@ -879,6 +1061,18 @@ describe('audit history', () => {
     ).not.toContain(b.venues[0]);
   });
 
+  it.each([
+    'action=%00',
+    'action=x%27',
+    'from=0000-01-01T00:00:00Z',
+    'to=9999-12-31T23:59:59-10:00',
+    'actorId=x',
+  ])('rejects the filter %s', async (query) => {
+    expect(
+      await a.administrator.request('GET', `/audit-events?${query}`),
+    ).toMatchObject({ status: 422, body: { code: 'invalid_request' } });
+  });
+
   it('exports CSV with the cursor in a header', async () => {
     const { text, headers } = await b.administrator.request(
       'GET',
@@ -923,7 +1117,9 @@ describe('audit history', () => {
 
   it('matches the database', async () => {
     const { rows } = await admin.query<{ count: string }>(
-      'SELECT count(*) FROM audit_events',
+      `SELECT (SELECT count(*) FROM audit_events)
+         + (SELECT count(*) FROM platform_audit_events
+            WHERE action = 'organizations.listed') AS count`,
     );
     const logged = service.logs.filter((line) => line.includes('"audit":{'));
     expect(logged).toHaveLength(Number(rows[0]?.count));
