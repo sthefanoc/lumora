@@ -5,11 +5,6 @@ const reason =
   'AGENTS.md preserves the Bora Racing instructions verbatim. This target exists only in that repository.';
 const allowed: AllowedBrokenLink[] = [
   { file: 'AGENTS.md', target: 'docs/conventions.md', reason },
-  {
-    file: 'AGENTS.md',
-    target: 'docs/decisions/0001-branch-and-merge-workflow.md',
-    reason,
-  },
   { file: 'AGENTS.md', target: 'docs/roadmap.md#shared-pull-requests', reason },
 ];
 
