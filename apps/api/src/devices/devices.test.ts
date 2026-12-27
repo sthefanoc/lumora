@@ -1,4 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
+import { withJob } from '@lumora/db';
 import { advanceGenerations } from '@lumora/db/deploy';
 import { compactVerify, importJWK } from 'jose';
 import pg from 'pg';
@@ -35,7 +37,7 @@ const key = createManifestKey('test-1');
 
 beforeAll(async () => {
   service = await TestService.start();
-  compiler = await TestCompiler.start(service.database.adminUrl);
+  compiler = await TestCompiler.start(service.database);
   admin = new pg.Client({ connectionString: service.database.adminUrl });
   await admin.connect();
   operatorId = await service.addOperator('operator');
@@ -45,9 +47,8 @@ beforeAll(async () => {
 }, 60_000);
 
 afterAll(async () => {
-  await Promise.all([admin.end(), compiler.database.$disconnect()]);
+  await Promise.all([admin.end(), compiler.stop()]);
   await service.stop();
-  await compiler.stop();
 });
 
 const failure = (status: number, code: string) => ({ status, body: { code } });
@@ -1406,20 +1407,56 @@ describe('generations', () => {
       ).rejects.toThrow('does not match');
     }
     await compiler.publish(a.id, screenId, key);
+    const job = await compiler.lease(a.id, screenId);
     const store = (generation: number) =>
-      compiler.database.$queryRaw`SELECT app.store_manifest(${a.id}::uuid,
-        ${screenId}::uuid, ${device.bindingId}::uuid, ${generation}::bigint, 1,
-        'x', sha256('x'), now(), now() + interval '1 hour') AS stored`;
+      withJob(
+        compiler.database,
+        job,
+        (transaction) =>
+          transaction.$queryRaw`SELECT app.store_manifest(${a.id}::uuid,
+            ${screenId}::uuid, ${device.bindingId}::uuid, ${generation}::bigint, 1,
+            'x', sha256('x'), now(), now() + interval '1 hour') AS stored`,
+      );
     expect(await store(5)).toEqual([{ stored: false }]);
     await expect(store(1)).rejects.toThrow();
 
-    await expect(
-      compiler.publish(a.id, screenId, key, async (slot) => {
-        await revoke(a.administrator, device.bindingId);
-        return signManifest(fixturePayload(slot), key);
-      }),
-    ).rejects.toThrow('no longer current');
-    expect(await counter(screenId)).toBe(1);
+    // A revocation waits for the running compilation, which ends first.
+    let revocation: ReturnType<typeof revoke> | undefined;
+    const slot = await compiler.publish(a.id, screenId, key, async (next) => {
+      revocation = revoke(a.administrator, device.bindingId);
+      void revocation.catch(() => {});
+      await delay(200);
+      return signManifest(fixturePayload(next), key);
+    });
+    expect(slot?.generation).toBe(2);
+    expect((await revocation)?.status).toBe(200);
+    expect(await store(2)).toEqual([{ stored: false }]);
+    expect(await compiler.publish(a.id, screenId, key)).toBeNull();
+    expect(await counter(screenId)).toBe(2);
+  });
+
+  it('come only from the leased compile job of the same screen', async () => {
+    const { screenId } = await pair();
+    const other = await pair();
+    const job = await compiler.lease(a.id, screenId);
+    const reserve = (organizationId: string, target: string) =>
+      withJob(
+        compiler.database,
+        job,
+        (transaction) => transaction.$queryRaw<unknown[]>`
+          SELECT * FROM app.reserve_generation(${organizationId}::uuid, ${target}::uuid)`,
+      );
+    expect(await reserve(a.id, other.screenId)).toEqual([]);
+    expect(await reserve(b.id, b.screens[0])).toEqual([]);
+    expect(
+      await compiler.database.$queryRaw`
+        SELECT * FROM app.reserve_generation(${a.id}::uuid, ${screenId}::uuid)`,
+    ).toEqual([]);
+    await admin.query(`UPDATE jobs SET kind = 'asset.clean' WHERE id = $1`, [
+      job.id,
+    ]);
+    expect(await reserve(a.id, screenId)).toEqual([]);
+    expect(await counter(screenId)).toBe(0);
   });
 
   it('exceed what a player accepted before a restore', async () => {

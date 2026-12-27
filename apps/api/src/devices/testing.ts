@@ -1,6 +1,5 @@
 import {
   generateKeyPairSync,
-  randomBytes,
   randomUUID,
   sign,
   type KeyObject,
@@ -15,10 +14,13 @@ import {
 import {
   createDatabase,
   storeManifest,
+  withJob,
+  type JobLease,
   type ManifestSlot,
   type PrismaClient,
   type StoredManifest,
 } from '@lumora/db';
+import type { TestDatabase } from '@lumora/db/testing';
 import {
   deviceAuthenticationMessage,
   keyFingerprint,
@@ -30,7 +32,7 @@ import {
 import pg from 'pg';
 import { Client, type Tenant, type TestService } from '../testing.ts';
 
-// A simulated device and a stand-in for the compiler of a later task.
+// A simulated device and a stand-in for the compiler.
 
 export interface Challenge {
   nonce: string;
@@ -213,64 +215,52 @@ export function fixturePayload(
 }
 
 /**
- * Stores manifests through a role that can only call the two functions for the
- * compiler, as the worker will.
+ * Stores manifests with fixed content, under a lease like the worker. Tests of
+ * publishing use the real compiler instead.
  */
 export class TestCompiler {
   readonly database: PrismaClient;
-  readonly #serverUrl: string;
-  readonly #role: string;
+  readonly #admin: pg.Client;
+  readonly #leaseToken = randomUUID();
 
-  private constructor(database: PrismaClient, serverUrl: string, role: string) {
+  private constructor(database: PrismaClient, admin: pg.Client) {
     this.database = database;
-    this.#serverUrl = serverUrl;
-    this.#role = role;
+    this.#admin = admin;
   }
 
-  static async start(adminUrl: string): Promise<TestCompiler> {
-    const url = new URL(adminUrl);
-    const role = `${url.pathname.slice(1)}_compiler`;
-    const password = randomBytes(16).toString('hex');
-    await runAs(adminUrl, [
-      `CREATE ROLE ${role} LOGIN PASSWORD '${password}'`,
-      `GRANT USAGE ON SCHEMA app TO ${role}`,
-      `GRANT EXECUTE ON FUNCTION app.reserve_generation, app.store_manifest TO ${role}`,
-    ]);
-    url.username = role;
-    url.password = password;
-    const server = new URL(adminUrl);
-    server.pathname = 'postgres';
-    return new TestCompiler(
-      createDatabase({ url: url.href }),
-      server.href,
-      role,
+  static async start({ adminUrl, workerUrl }: TestDatabase) {
+    const admin = new pg.Client({ connectionString: adminUrl });
+    await admin.connect();
+    return new TestCompiler(createDatabase({ url: workerUrl }), admin);
+  }
+
+  /** Leases the compile job of a screen without waiting until it is due. */
+  async lease(organizationId: string, screenId: string): Promise<JobLease> {
+    const { rows } = await this.#admin.query<{ id: string }>(
+      `INSERT INTO jobs (organization_id, kind, subject_id, lease_token, leased_until)
+       VALUES ($1, 'screen.compile', $2, $3, now() + interval '1 hour')
+       ON CONFLICT (organization_id, kind, subject_id) DO UPDATE
+       SET lease_token = $3, leased_until = now() + interval '1 hour'
+       RETURNING id`,
+      [organizationId, screenId, this.#leaseToken],
     );
+    return { organizationId, id: rows[0]!.id, leaseToken: this.#leaseToken };
   }
 
-  publish(
+  async publish(
     organizationId: string,
     screenId: string,
     key: ManifestKey,
     create: (slot: ManifestSlot) => Promise<StoredManifest> = (slot) =>
       signManifest(fixturePayload(slot), key),
   ): Promise<ManifestSlot | null> {
-    return this.database.$transaction((transaction) =>
+    const job = await this.lease(organizationId, screenId);
+    return withJob(this.database, job, (transaction) =>
       storeManifest(transaction, { organizationId, screenId }, create),
     );
   }
 
-  /** Call it after the database was dropped, together with its privileges. */
   async stop(): Promise<void> {
-    await runAs(this.#serverUrl, [`DROP ROLE ${this.#role}`]);
-  }
-}
-
-async function runAs(url: string, statements: string[]): Promise<void> {
-  const client = new pg.Client({ connectionString: url });
-  await client.connect();
-  try {
-    for (const statement of statements) await client.query(statement);
-  } finally {
-    await client.end();
+    await Promise.all([this.database.$disconnect(), this.#admin.end()]);
   }
 }

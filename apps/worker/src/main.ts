@@ -1,11 +1,14 @@
+import { readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { assertRuntimeRole, createDatabase } from '@lumora/db';
+import { localManifestKey } from '@lumora/signing';
 import { Storage } from '@lumora/storage';
 import {
   cleanAssets,
   processAssets,
   removeStaleDirectories,
 } from './assets.ts';
+import { compileScreens } from './compiler/compiler.ts';
 import { loadConfig } from './config.ts';
 import { createLog } from './log.ts';
 import { assertHostLimits } from './host.ts';
@@ -20,6 +23,10 @@ if (config.environment !== 'development') {
   }
   await assertHostLimits();
 }
+const manifestKey = localManifestKey(
+  config.manifestKey.kid,
+  await readFile(config.manifestKey.file, 'utf8'),
+);
 // There is no way to process media without the sandbox.
 await assertSandbox();
 const database = createDatabase({ url: config.databaseUrl });
@@ -45,6 +52,7 @@ await Promise.all(
   [
     { 'asset.process': processAssets(assets) },
     { 'asset.clean': cleanAssets(assets) },
+    { 'screen.compile': compileScreens({ database, key: manifestKey }) },
   ].map((handlers) => runQueue({ database, handlers, log }, shutdown.signal)),
 );
 await database.$disconnect();

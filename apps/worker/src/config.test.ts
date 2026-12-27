@@ -8,6 +8,8 @@ const development = {
   STORAGE_BUCKET: 'lumora-media',
   STORAGE_ACCESS_KEY_ID: 'key-id',
   STORAGE_SECRET_ACCESS_KEY: 'storage-secret',
+  MANIFEST_KEY_ID: 'manifest-1',
+  MANIFEST_SIGNING_KEY_FILE: '/run/secrets/manifest-1.pem',
 };
 const production = {
   ...development,
@@ -23,6 +25,7 @@ describe('the configuration', () => {
         environment: env.LUMORA_ENV,
         databaseUrl: env.DATABASE_URL,
         storage: { endpoint: env.STORAGE_ENDPOINT, bucket: 'lumora-media' },
+        manifestKey: { kid: 'manifest-1', file: '/run/secrets/manifest-1.pem' },
       });
     }
   });
@@ -34,6 +37,8 @@ describe('the configuration', () => {
     [production, 'STORAGE_ENDPOINT', 'https://localhost'],
     [production, 'STORAGE_BUCKET', undefined],
     [production, 'LUMORA_ENV', 'test'],
+    [production, 'MANIFEST_KEY_ID', 'not a key'],
+    [production, 'MANIFEST_SIGNING_KEY_FILE', undefined],
   ])('refuses an unsafe value without repeating it', (env, name, value) => {
     let message = '';
     try {

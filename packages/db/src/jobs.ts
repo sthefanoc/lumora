@@ -2,11 +2,11 @@ import { LeaseLostError, type JobLease, type Transaction } from './context.ts';
 import { Prisma, type PrismaClient } from './generated/client.ts';
 
 /** Later tasks add their kinds here. */
-export type JobKind = 'asset.process' | 'asset.clean';
+export type JobKind = 'asset.process' | 'asset.clean' | 'screen.compile';
 
 export interface ClaimedJob extends JobLease {
   kind: JobKind;
-  /** The record to work on, such as an asset. */
+  /** The record to work on, such as an asset or a screen. */
   subjectId: string;
   /** 1 for the first attempt. A worker that crashed used an attempt as well. */
   attempt: number;

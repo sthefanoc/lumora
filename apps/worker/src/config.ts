@@ -9,6 +9,8 @@ export interface Config {
   environment: 'development' | 'staging' | 'production';
   databaseUrl: string;
   storage: StorageConfig;
+  /** The signing key of manifests. The file holds a private key in PEM form. */
+  manifestKey: { kid: string; file: string };
 }
 
 const isLoopback = (value: string) =>
@@ -18,6 +20,8 @@ const environmentSchema = z
   .object({
     LUMORA_ENV: z.enum(['development', 'staging', 'production']),
     DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
+    MANIFEST_KEY_ID: z.string().regex(/^[A-Za-z0-9._-]{1,64}$/),
+    MANIFEST_SIGNING_KEY_FILE: z.string().min(1),
     ...storageVariables,
   })
   .superRefine((env, context) => {
@@ -51,5 +55,9 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     environment: result.data.LUMORA_ENV,
     databaseUrl: result.data.DATABASE_URL,
     storage: readStorageConfig(result.data),
+    manifestKey: {
+      kid: result.data.MANIFEST_KEY_ID,
+      file: result.data.MANIFEST_SIGNING_KEY_FILE,
+    },
   };
 }

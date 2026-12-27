@@ -23,9 +23,8 @@ export interface StoredManifest {
  * it and stores the result. Null when the screen has no current device, which
  * leaves the counter unchanged. If `create` fails, roll the transaction back.
  *
- * For the compiler. Its database role needs EXECUTE on
- * `app.reserve_generation` and `app.store_manifest`. The caller must have
- * confirmed that its job belongs to the organization.
+ * For the compiler, inside `withJob`. The database accepts only the screen of
+ * the leased `screen.compile` job.
  */
 export async function storeManifest(
   transaction: Transaction,

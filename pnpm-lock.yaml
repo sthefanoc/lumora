@@ -65,6 +65,9 @@ importers:
       '@lumora/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@lumora/display':
+        specifier: workspace:*
+        version: link:../../packages/display
       '@lumora/signing':
         specifier: workspace:*
         version: link:../../packages/signing
@@ -144,6 +147,9 @@ importers:
       '@lumora/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@lumora/signing':
+        specifier: workspace:*
+        version: link:../../packages/signing
       '@lumora/storage':
         specifier: workspace:*
         version: link:../../packages/storage

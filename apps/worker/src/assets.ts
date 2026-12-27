@@ -184,9 +184,9 @@ async function describeFile(file: string) {
  * Runs 24 hours after the start of an upload. Removes the source and every
  * file that no asset refers to, such as one from a worker that lost its lease.
  *
- * It never deletes the file of a ready asset, because schedules, manifests and,
- * from M2-04, venue logos can use it. A task that deletes ready assets has to
- * check all of these first.
+ * It never deletes the file of a ready asset, because campaigns, manifests and
+ * venue logos can use it. Foreign keys from all three also keep the row. A task
+ * that deletes ready assets must delete the row before the file.
  */
 export function cleanAssets({
   database,
