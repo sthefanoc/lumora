@@ -57,7 +57,21 @@ export interface PlayerOptions {
   schedule: typeof evaluateSchedule;
   /** Calls `step` after the delay. A new call replaces the previous one. */
   wake: (delayMs: number) => void;
+  /** Called when the player has chosen the set that it shows. */
+  onSelected?: () => void;
   log: Log;
+}
+
+/** The part of a heartbeat that only the player knows. */
+export interface Health {
+  nowMs: number | null;
+  clockSource: TrustedClock['source'];
+  /** The set that it shows. */
+  set: VerifiedManifest | null;
+  /** Last report of the renderer. */
+  lastProgressMs: number | null;
+  /** What prevents writing now. */
+  storageCode: string | null;
 }
 
 interface Play extends OpenPlay {
@@ -99,6 +113,7 @@ export class Player implements Playback {
   #after: MediaCursor | null = null;
   readonly #failed = new Map<string, number>();
   #progressAtMs = -Infinity;
+  #lastProgressMs: number | null = null;
   #prunedAtMs = -Infinity;
   #reopenedAtMs: number;
   #storageCode: string | null = null;
@@ -135,6 +150,22 @@ export class Player implements Playback {
     return this.#clock.now();
   }
 
+  health(): Health {
+    return {
+      nowMs: this.#clock.now(),
+      clockSource: this.#clock.source,
+      set: this.#set,
+      lastProgressMs: this.#lastProgressMs,
+      storageCode: this.#storageCode,
+    };
+  }
+
+  /** Ends the connection of the page, which then opens a new one. */
+  release(): void {
+    this.#connection?.close();
+    this.#connection = null;
+  }
+
   /** Selects the active set, or the previous one if that one is damaged. */
   async load(): Promise<void> {
     const count = this.#content.store.activationCount();
@@ -156,6 +187,7 @@ export class Player implements Playback {
     this.#venue = this.#content.store.venue();
     this.#activationCount = count;
     if (set) void this.#verifyAll(set);
+    this.#options.onSelected?.();
   }
 
   /** Compares the clocks, applies what is due and sends the state. */
@@ -202,6 +234,7 @@ export class Player implements Playback {
 
   progress({ playId, playedMs }: ProgressReport): void {
     this.#progressAtMs = this.#monotonicMs();
+    this.#lastProgressMs = this.#clock.now() ?? this.#options.clock.wallMs();
     const play = playId === null ? undefined : this.#plays.get(playId);
     if (!play) return;
     this.#report(play, playedMs);

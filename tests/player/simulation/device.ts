@@ -78,6 +78,7 @@ export class SimulatedDevice {
         rendererDirectory: here('../../../apps/renderer/dist'),
         port: this.#agentPort,
         bindingId: BINDING,
+        softwareVersion: 'simulation',
         buildTime: new Date(this.startMs - 24 * HOUR).toISOString(),
         manifestKeys: [this.#key.jwk],
       }),

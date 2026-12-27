@@ -46,9 +46,7 @@ export async function activateManifest(
   try {
     unlock = lockImports(content.directory);
     manifest = verifyManifest(jws, content);
-    checkTime(manifest, nowMs);
-    store.markProvisioned();
-    store.accept(manifest);
+    accept(content, manifest, nowMs);
 
     await cache.clearStaging();
     const { assets } = manifest.payload;
@@ -68,22 +66,61 @@ export async function activateManifest(
     // Decided before staging, which could repair the active set on the way.
     const replaced = await replacedSet(cache, active, manifest);
     for (const asset of missing) await cache.add(asset, source);
-    store.activate(manifest, replaced);
+    store.activate(manifest, replaced, nowMs);
     return manifest;
   } catch (error) {
-    const rejection = asRejection(error);
-    if (!rejection) throw error;
-    if (rejection.code !== 'busy') {
-      store.reportProblem('content', {
-        code: rejection.code,
-        generation: manifest?.payload.generation ?? null,
-        atMs: nowMs,
-      });
-    }
-    throw rejection;
+    throw reportRejection(store, error, manifest, nowMs);
   } finally {
     unlock();
   }
+}
+
+/**
+ * Does the checks of `activateManifest` that need no media. From here on every
+ * older manifest is refused, even if this one is never activated.
+ */
+export function acceptManifest(
+  content: Content,
+  jws: string,
+  nowMs: number | null,
+): VerifiedManifest {
+  let manifest: VerifiedManifest | null = null;
+  try {
+    manifest = verifyManifest(jws, content);
+    accept(content, manifest, nowMs);
+    return manifest;
+  } catch (error) {
+    throw reportRejection(content.store, error, manifest, nowMs);
+  }
+}
+
+function accept(
+  { store }: Content,
+  manifest: VerifiedManifest,
+  nowMs: number | null,
+): void {
+  checkTime(manifest, nowMs);
+  store.markProvisioned();
+  store.accept(manifest);
+}
+
+/** Records why an update did not activate. Returns the error to throw. */
+export function reportRejection(
+  store: Store,
+  error: unknown,
+  manifest: VerifiedManifest | null,
+  atMs: number | null,
+): unknown {
+  const rejection = asRejection(error);
+  if (!rejection) return error;
+  if (rejection.code !== 'busy') {
+    store.reportProblem('content', {
+      code: rejection.code,
+      generation: manifest?.payload.generation ?? null,
+      atMs,
+    });
+  }
+  return rejection;
 }
 
 function checkTime({ payload }: VerifiedManifest, nowMs: number | null) {

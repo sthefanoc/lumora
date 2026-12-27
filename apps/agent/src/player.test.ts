@@ -401,8 +401,10 @@ describe('faults of the renderer and media', () => {
     const report = { playId, outcome: 'completed', playedMs } as const;
     expect(player.player.outcome(report)).toBe(false);
     expect(playing(player)).toBe(2);
-    const event = player.journal.pending(10).at(-1);
-    expect(event).toMatchObject({ eventId: playId, outcome: 'interrupted' });
+    const event = player.journal
+      .pending(10)
+      .find(({ eventId }) => eventId === playId);
+    expect(event).toMatchObject({ outcome: 'interrupted' });
     expect(event?.playedMs).toBeLessThanOrEqual(afterMs + 500);
   });
 });

@@ -19,7 +19,12 @@ import { StorageError, storageCodeOf } from './storage-error.ts';
  * Increase it with every schema change and migrate older files. Version 1 was
  * never deployed, so it has no migration.
  */
-const VERSION = 2;
+const VERSION = 3;
+
+/** Statements that lead from each version to the next one. */
+const MIGRATIONS: Record<number, string> = {
+  2: 'ALTER TABLE activation ADD COLUMN activated_ms INTEGER',
+};
 
 const SCHEMA = `
   CREATE TABLE manifest_set (
@@ -38,7 +43,8 @@ const SCHEMA = `
     id INTEGER PRIMARY KEY CHECK (id = 1),
     count INTEGER NOT NULL,
     locale TEXT,
-    time_zone TEXT
+    time_zone TEXT,
+    activated_ms INTEGER
   ) STRICT;
   INSERT INTO activation (id, count) VALUES (1, 0);
 
@@ -250,6 +256,7 @@ export class Store {
         this.markJournalCurrent(true);
         createSchema(database);
       }
+      if (mode !== 'read-only') migrate(database);
       const version = versionOf(database);
       if (version !== VERSION) {
         throw new StorageError(
@@ -380,16 +387,22 @@ export class Store {
    * @param replaced The set to keep for recovery, or null to keep the one that
    * is there because the active set is damaged.
    */
-  activate(manifest: VerifiedManifest, replaced: string | null): void {
+  activate(
+    manifest: VerifiedManifest,
+    replaced: string | null,
+    nowMs: number | null = null,
+  ): void {
     const put = `INSERT INTO manifest_set VALUES (?, ?)
                  ON CONFLICT DO UPDATE SET jws = excluded.jws`;
     this.transaction(() => {
       if (replaced !== null) this.run(put, 'previous', replaced);
       this.run(put, 'active', manifest.jws);
       this.run(
-        'UPDATE activation SET count = count + 1, locale = ?, time_zone = ?',
+        `UPDATE activation SET count = count + 1, locale = ?, time_zone = ?,
+           activated_ms = ?`,
         manifest.payload.locale,
         manifest.payload.timeZone,
+        nowMs === null ? null : Math.round(nowMs),
       );
       this.run("DELETE FROM problem WHERE area = 'content'");
     });
@@ -399,6 +412,12 @@ export class Store {
   /** Changes with every activation, also one made by another process. */
   activationCount(): number {
     return this.get('SELECT count FROM activation')?.count as number;
+  }
+
+  /** When the active set was activated, or null when that is unknown. */
+  activatedMs(): number | null {
+    return this.get('SELECT activated_ms FROM activation')?.activated_ms as
+      number | null;
   }
 
   manifest(slot: Slot): string | null {
@@ -429,6 +448,13 @@ export class Store {
       area,
     ) as Problem | undefined;
     return row ? { ...row } : null;
+  }
+
+  /** The last update has no problem any more. */
+  clearContentProblem(): void {
+    if (this.problem('content') === null) return;
+    this.run("DELETE FROM problem WHERE area = 'content'");
+    this.#unsavedProblems.delete('content');
   }
 
   /** Never throws. Keeps in memory what cannot be written yet. */
@@ -505,6 +531,20 @@ function createSchema(database: DatabaseSync): void {
   if (versionOf(database) === 0) {
     database.exec(SCHEMA);
     database.exec(`PRAGMA user_version = ${VERSION}`);
+  }
+  database.exec('COMMIT');
+}
+
+function migrate(database: DatabaseSync): void {
+  if (!(versionOf(database) in MIGRATIONS)) return;
+  database.exec('BEGIN IMMEDIATE');
+  for (;;) {
+    // Another process may have migrated it in the meantime.
+    const version = versionOf(database);
+    const statements = MIGRATIONS[version];
+    if (statements === undefined) break;
+    database.exec(statements);
+    database.exec(`PRAGMA user_version = ${version + 1}`);
   }
   database.exec('COMMIT');
 }

@@ -53,6 +53,9 @@ importers:
       '@lumora/schedule':
         specifier: workspace:*
         version: link:../../packages/schedule
+      '@lumora/signing':
+        specifier: workspace:*
+        version: link:../../packages/signing
       zod:
         specifier: 4.6.7
         version: 4.6.7

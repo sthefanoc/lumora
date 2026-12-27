@@ -61,6 +61,7 @@ export class TrustedClock {
   /** Last trusted time and when it applied. */
   #last: { timeMs: number; atMs: number } | null = null;
   #trusted = false;
+  #trustSource: 'synchronized' | 'rtc' = 'rtc';
   #ruleAtMs = 0;
   #savedAtMs = 0;
   #isSaved = false;
@@ -102,6 +103,11 @@ export class TrustedClock {
   /** Schedule time in UTC milliseconds, or null while time is untrusted. */
   now(): number | null {
     return this.#trusted ? this.#continued() : null;
+  }
+
+  /** What the trust rests on. */
+  get source(): 'synchronized' | 'rtc' | 'none' {
+    return this.#trusted ? this.#trustSource : 'none';
   }
 
   /** Compares the clocks and applies the result. Call it every second. */
@@ -169,6 +175,7 @@ export class TrustedClock {
     let timeMs: number | null = null;
     if (sync !== null && sync !== this.#distrustedSync) {
       timeMs = wallMs;
+      this.#trustSource = 'synchronized';
     } else {
       const rtcMs = this.#rtcMs();
       const lastMs = Math.max(this.#floorMs(), this.#continued() ?? 0);
@@ -179,6 +186,7 @@ export class TrustedClock {
       ) {
         // Never before the last trusted time, so ended content stays ended.
         timeMs = Math.max(wallMs, lastMs);
+        this.#trustSource = 'rtc';
       }
     }
 

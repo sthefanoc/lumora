@@ -1,0 +1,265 @@
+import { sign, type KeyObject } from 'node:crypto';
+import {
+  challengeAnswerSchema,
+  errorAnswerSchema,
+  tokenAnswerSchema,
+} from '@lumora/contracts';
+import { deviceAuthenticationMessage } from '@lumora/signing';
+import type { z } from 'zod';
+import { privateKeyOf, type Identity } from './identity.ts';
+
+export interface Service {
+  /** Origin of the API, without `/v1`. */
+  url: string;
+  audience: string;
+}
+
+export type Fetch = typeof globalThis.fetch;
+
+/** A connection without data for this long is given up. */
+export const IDLE_TIMEOUT_MS = 20_000;
+export const MAX_WAIT_MS = 5 * 60 * 1_000;
+/** Larger than any answer except a manifest. */
+const MAX_JSON_BYTES = 256 * 1024;
+
+/** The service answered, but not with what was asked for. */
+export class ServiceError extends Error {
+  override name = 'ServiceError';
+  readonly status: number;
+  /** Stable code of the API, or `unexpected-answer`. */
+  readonly code: string;
+  readonly retryAfterMs: number;
+
+  constructor(status: number, code: string, retryAfterMs = 0) {
+    super(`${status} ${code}`);
+    this.status = status;
+    this.code = code;
+    this.retryAfterMs = retryAfterMs;
+  }
+}
+
+/** The answer to a valid signature: the binding was revoked. */
+export class RevokedError extends Error {
+  override name = 'RevokedError';
+}
+
+export interface RequestOptions {
+  headers?: Record<string, string>;
+  body?: object;
+  signal?: AbortSignal;
+  maxBytes?: number;
+  fetch?: Fetch;
+}
+
+export class Answer {
+  readonly status: number;
+  readonly headers: Headers;
+  readonly text: string;
+
+  constructor(status: number, headers: Headers, text: string) {
+    this.status = status;
+    this.headers = headers;
+    this.text = text;
+  }
+
+  json<T>(schema: z.ZodType<T>): T {
+    try {
+      return schema.parse(JSON.parse(this.text));
+    } catch {
+      throw new ServiceError(this.status, 'unexpected-answer');
+    }
+  }
+}
+
+/** Aborts when nothing calls `touch` for the idle time. */
+export function idleLimit(signal?: AbortSignal) {
+  const idle = new AbortController();
+  let timer: NodeJS.Timeout;
+  const touch = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      idle.abort(new DOMException('No data', 'TimeoutError'));
+    }, IDLE_TIMEOUT_MS);
+  };
+  touch();
+  return {
+    signal: signal ? AbortSignal.any([signal, idle.signal]) : idle.signal,
+    touch,
+    end: () => {
+      clearTimeout(timer);
+    },
+  };
+}
+
+/**
+ * Sends one request. An answer is never followed to another address and never
+ * read beyond its limit. Every status except 2xx and 304 is an error.
+ */
+export async function send(
+  { url }: Pick<Service, 'url'>,
+  method: 'GET' | 'POST',
+  route: string,
+  {
+    headers = {},
+    body,
+    signal,
+    maxBytes = MAX_JSON_BYTES,
+    fetch = globalThis.fetch,
+  }: RequestOptions = {},
+): Promise<Answer> {
+  const limit = idleLimit(signal);
+  try {
+    const response = await fetch(`${url}/v1${route}`, {
+      method,
+      headers: {
+        ...headers,
+        ...(body && { 'Content-Type': 'application/json' }),
+      },
+      ...(body && { body: JSON.stringify(body) }),
+      redirect: 'error',
+      signal: limit.signal,
+    });
+    const chunks: Uint8Array[] = [];
+    let length = 0;
+    // Leaving the loop cancels the rest of the answer.
+    for await (const chunk of (response.body ??
+      []) as AsyncIterable<Uint8Array>) {
+      limit.touch();
+      length += chunk.length;
+      if (length > maxBytes) {
+        throw new ServiceError(response.status, 'unexpected-answer');
+      }
+      chunks.push(chunk);
+    }
+    const answer = new Answer(
+      response.status,
+      response.headers,
+      Buffer.concat(chunks).toString('utf8'),
+    );
+    if (response.ok || response.status === 304) return answer;
+    throw toServiceError(answer);
+  } finally {
+    limit.end();
+  }
+}
+
+function toServiceError(answer: Answer): ServiceError {
+  const seconds = Number(answer.headers.get('retry-after') ?? 0);
+  let code = 'unexpected-answer';
+  try {
+    ({ code } = answer.json(errorAnswerSchema));
+  } catch {
+    // Not from the API, for example from a proxy.
+  }
+  return new ServiceError(
+    answer.status,
+    /^[a-z0-9_-]{1,64}$/.test(code) ? code : 'unexpected-answer',
+    seconds > 0 ? Math.min(seconds * 1_000, MAX_WAIT_MS) : 0,
+  );
+}
+
+/** Requests of a paired device. */
+export class DeviceClient {
+  readonly service: Service;
+  readonly #bindingId: string;
+  readonly #key: KeyObject;
+  readonly #fetch: Fetch;
+  readonly #onAuthenticated: () => void;
+  #token: Promise<string> | null = null;
+  #authentication = new AbortController();
+
+  constructor(
+    service: Service,
+    identity: Identity,
+    onAuthenticated: () => void,
+    fetch: Fetch = globalThis.fetch,
+  ) {
+    this.service = service;
+    this.#bindingId = identity.bindingId;
+    this.#key = privateKeyOf(identity.privateKey);
+    this.#onAuthenticated = onAuthenticated;
+    this.#fetch = fetch;
+  }
+
+  /** Gives up an authentication that waits on an old connection. */
+  reset(): void {
+    this.#authentication.abort();
+    this.#authentication = new AbortController();
+  }
+
+  /**
+   * Sends a request with the access token. Only the service knows when a token
+   * ends, because the clock of the device can be wrong. So the token is used
+   * until it is refused, and then once more with a new one.
+   *
+   * @throws {RevokedError} when the service refuses a valid signature because
+   * the binding was revoked. No other answer means that.
+   */
+  async request(
+    method: 'GET' | 'POST',
+    route: string,
+    { headers, ...options }: RequestOptions = {},
+  ): Promise<Answer> {
+    for (let isRepeated = false; ; isRepeated = true) {
+      const token = (this.#token ??= this.#authenticate());
+      let accessToken: string;
+      try {
+        accessToken = await token;
+      } catch (error) {
+        if (this.#token === token) this.#token = null;
+        throw error;
+      }
+      options.signal?.throwIfAborted();
+      try {
+        return await send(this.service, method, route, {
+          ...options,
+          fetch: this.#fetch,
+          headers: { ...headers, Authorization: `Bearer ${accessToken}` },
+        });
+      } catch (error) {
+        if (!(error instanceof ServiceError) || error.status !== 401) {
+          throw error;
+        }
+        if (this.#token === token) this.#token = null;
+        if (isRepeated) throw error;
+      }
+    }
+  }
+
+  /** Shared by simultaneous requests, so it has no signal of one of them. */
+  async #authenticate(): Promise<string> {
+    const { signal } = this.#authentication;
+    const post = (route: string, body: object) =>
+      send(this.service, 'POST', route, { body, signal, fetch: this.#fetch });
+    const bindingId = this.#bindingId;
+    const { nonce, expiresAt } = (
+      await post('/devices/challenges', { bindingId })
+    ).json(challengeAnswerSchema);
+    const { audience } = this.service;
+    const message = deviceAuthenticationMessage({
+      audience,
+      bindingId,
+      nonce,
+      expiresAt,
+    });
+    try {
+      const answer = await post('/devices/tokens', {
+        bindingId,
+        nonce,
+        signature: sign(null, message, this.#key).toString('base64url'),
+      });
+      const { accessToken } = answer.json(tokenAnswerSchema);
+      this.#onAuthenticated();
+      return accessToken;
+    } catch (error) {
+      if (
+        error instanceof ServiceError &&
+        error.status === 401 &&
+        error.code === 'binding_revoked'
+      ) {
+        throw new RevokedError('The binding was revoked');
+      }
+      throw error;
+    }
+  }
+}

@@ -54,16 +54,18 @@ describe('image files', () => {
     }
   });
 
-  it('limit both accounts to loopback addresses', () => {
+  it('limit the browser to loopback addresses', () => {
     const { id } = accounts.find((entry) => entry.name === 'lumora-kiosk')!;
     // The login moves the kiosk from its service to the slice of the user.
-    for (const name of [
-      'lumora-agent.service',
-      `user-${id}.slice.d/lumora.conf`,
-    ]) {
-      expect(valuesOf(unit(name), 'IPAddressDeny')).toEqual(['any']);
-      expect(valuesOf(unit(name), 'IPAddressAllow')).toEqual(['localhost']);
-    }
+    const content = unit(`user-${id}.slice.d/lumora.conf`);
+    expect(valuesOf(content, 'IPAddressDeny')).toEqual(['any']);
+    expect(valuesOf(content, 'IPAddressAllow')).toEqual(['localhost']);
+  });
+
+  it('let the agent open only the port for the browser', () => {
+    const content = unit('lumora-agent.service');
+    expect(valuesOf(content, 'SocketBindDeny')).toEqual(['any']);
+    expect(valuesOf(content, 'SocketBindAllow')).toEqual([`ipv4:tcp:${PORT}`]);
   });
 
   it('end the whole session of a crashed compositor', () => {

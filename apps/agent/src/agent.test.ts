@@ -45,6 +45,7 @@ function writeConfig(changes: object = {}) {
     rendererDirectory: 'renderer',
     port: 1,
     bindingId: BINDING,
+    softwareVersion: 'test',
     buildTime: '2026-01-01T00:00:00Z',
     manifestKeys: [fixtureKey],
     ...changes,

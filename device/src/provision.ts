@@ -18,12 +18,15 @@ export const kioskConfigSchema = z.strictObject({ rotation: rotationSchema });
 
 /** The only values that differ between devices. The operator supplies them. */
 export const deviceSchema = z.strictObject({
-  bindingId: z.uuid(),
+  /** Either a fixed binding or the service that gives one out. */
+  bindingId: z.uuid().optional(),
+  service: z.unknown().optional(),
   rotation: rotationSchema.default(DEFAULT_ROTATION),
 });
 
 /** The release part of the agent configuration, fixed in the image. */
 const releaseSchema = z.looseObject({
+  version: z.string(),
   buildTime: z.string(),
   manifestKeys: z.array(z.unknown()),
 });
@@ -44,12 +47,16 @@ export interface ProvisionPaths {
  */
 export function provision(paths: ProvisionPaths, port: number): void {
   const release = releaseSchema.parse(readJson(paths.release));
-  const { bindingId, rotation } = deviceSchema.parse(readJson(paths.device));
+  const { bindingId, service, rotation } = deviceSchema.parse(
+    readJson(paths.device),
+  );
   const agent = {
     dataDirectory: paths.data,
     rendererDirectory: paths.renderer,
     port,
     bindingId,
+    service,
+    softwareVersion: release.version,
     buildTime: release.buildTime,
     manifestKeys: release.manifestKeys,
   };
