@@ -45,3 +45,12 @@ Use at least 40 px body text at native resolution, 4.5:1 contrast, static headli
 Display attribution, observation time, currency, exchange and applicable delay. Suppress stale or unlicensed entries. Use a shorter provider limit where required. Never imply live market data. Review public redistribution, caching, geographic limits and deletion rights before enabling each source. Keep provider keys on the server.
 
 Render an optional high-contrast QR code with a short human-readable URL. Use a reviewed HTTPS destination bound to an opaque campaign ID. Disable expired links, reject arbitrary redirects and aggregate scans without device fingerprinting. Test scanning from inside the cabin. Do not collect resident profiles, camera footage, microphone input or biometric data.
+
+## Languages
+
+The MVP must support Portuguese, English, Spanish and French throughout the console, player and previews, including validation, accessibility labels and offline states.
+
+- Save the console language per user. On first use match the browser language, defaulting to Brazilian Portuguese for the pilot.
+- Set the display language per venue independently of the editor's preference. Preview in the venue language. Apply changes on the next successful synchronization.
+- Format dates, times, numbers, currencies and plurals using the selected locale. Preserve the venue time zone and original currency.
+- Preserve authored notices, advertising and third-party text in their supplied language. Interface changes never automatically translate published content.
