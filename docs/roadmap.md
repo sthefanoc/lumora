@@ -1,6 +1,6 @@
 # Delivery roadmap
 
-Each milestone depends on the previous exit decision. Estimates assume one full-time engineer with access to operations and venue staff. Procurement, licensing and installer lead times are additional. Record evidence from the [test sheet](testing.md) against the exact build. The owner decides whether to proceed.
+Each milestone depends on the previous exit decision. Estimates assume one full-time engineer with access to operations and venue staff. Procurement, licensing and installer lead times are additional. Record evidence from the [test sheet](testing.md) against the exact build. The owner decides whether to proceed. The [plan](plan.md) splits this work into tasks, the [requirements matrix](requirements.md) traces it to tests and the [external evidence register](external-evidence.md) lists gates that software cannot close.
 
 ## M0 — Discovery and site readiness (one week)
 

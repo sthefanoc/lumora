@@ -21,43 +21,63 @@ Run the renderer on a loopback-only origin with a restrictive content security p
 
 ## Persistence
 
-Use UUIDs and UTC timestamps. Include organization_id in every tenant key and foreign key. Enforce row-level policies with transaction-scoped membership and a non-owner runtime role. Never trust a client-supplied organization without validating membership.
+Use UUIDs and UTC timestamps. Include organization_id in every tenant key and foreign key. Enforce row-level policies with transaction-scoped membership and a non-owner runtime role. Never trust a client-supplied organization without validating membership. Limit editors to assigned venues in the same policies. [Decision 0007](decisions/0007-human-sessions-and-tenant-access.md) defines the member, device, worker and operator contexts.
 
 | Records | Essential fields and invariants |
 | --- | --- |
 | Organization, membership, venue | Name, user subject, role, allowed venues, time zone, locale, hours |
 | Screen, device | Venue, placement, orientation, device public key, status, last contact, active generation. One current binding per screen and device. |
-| Asset | Tenant digest, bytes, MIME, dimensions, duration, rights expiry, processing state. Only ready assets may be published. |
+| Access grant | Organization, operator, granting administrator, expiry and recorded use |
+| Asset | Source digest, tenant-scoped normalized digest, bytes, MIME, dimensions, duration, rights expiry, processing state. Only ready assets may be published. |
 | Notice, campaign, creative | Immutable revisions, author, approval, priority, validity, destination and media references |
 | Publication, target | Revision, selected screen IDs, actor, timestamp and idempotency key |
 | Manifest | Per-screen increasing generation, binding ID, schema, payload, signature, creation time and activation receipt |
 | Playback, heartbeat, audit | Unique device/event ID, media revision, timing, outcome, diagnostics and attributable administrative actions |
 
-Stage uploads in quarantine. Inspect actual type, size, dimensions and duration in an isolated worker. Limit source files to 100 MiB. Normalize to JPEG/PNG or silent H.264 MP4, yuv420p, up to 1080p30. Reject malformed inputs, unsupported codecs and expired rights. Clean orphaned uploads after 24 hours. Retain published objects through the authorized offline window.
+Stage uploads in quarantine. Inspect actual type, size, dimensions and duration in an isolated worker. Limit source files to 100 MiB. Normalize to JPEG/PNG or silent H.264 MP4, yuv420p, up to 1080p30. Reject malformed inputs, unsupported codecs and expired rights. [Decision 0013](decisions/0013-upload-processing-and-digests.md) sets the processing limits and names both digests. Clean orphaned uploads after 24 hours. Retain published objects through the authorized offline window.
 
 ## HTTP interface
 
-Prefix routes with /v1. Use HTTPS, JSON, RFC 3339 UTC timestamps, cursor pagination and bearer access tokens. Authenticate people through OIDC with MFA for administrators. Devices generate individual key pairs and exchange signed server challenges for short-lived tokens scoped to their current binding. Deny revoked bindings on every call. Rate-limit claims and authentication attempts.
+Prefix routes with /v1. Use HTTPS, JSON, RFC 3339 UTC timestamps, cursor pagination and bearer access tokens. Authenticate people through OIDC with MFA for administrators. Devices generate individual key pairs and exchange signed server challenges for short-lived tokens scoped to their current binding. Deny revoked bindings on every call. Rate-limit claims and authentication attempts. [Decision 0008](decisions/0008-device-pairing-tokens-and-revocation.md) fixes the message format, lifetimes and limits.
+
+Requests by people name their organization in the X-Organization-Id header. Lists use GET on the collection path with cursor pagination. Later milestones add routes without breaking v1 clients.
 
 | Method and path | Request → result |
 | --- | --- |
-| POST /venues | Name, zone and locale → 201 venue |
-| POST /venues/{id}/screens | Placement and orientation → 201 screen |
+| GET, PATCH /me | Memberships and console language → updated user |
+| POST /organizations | Operator only. Name → 201 organization and first administrator invitation |
+| GET, POST /memberships | Role and venues → 201 membership and single-use invitation link |
+| PATCH, DELETE /memberships/{id} | Role or venues, or removal → effective on the next request |
+| POST /invitations/accept | Invitation token → membership of the signed-in user |
+| GET, POST /access-grants | Operator and expiry up to 24 hours → 201 read-only grant |
+| DELETE /access-grants/{id} | Ends the grant |
+| GET, POST /venues | Name, zone, locale, hours and branding → 201 venue |
+| GET, PATCH /venues/{id} | Changed fields and If-Match → updated venue |
+| GET, POST /venues/{id}/screens | Placement and orientation → 201 screen |
+| GET, PATCH /screens/{id} | Changed fields and If-Match → updated screen with last contact |
+| GET, POST /venues/{id}/groups | Name and screens → 201 group and version |
+| PATCH, DELETE /groups/{id} | Changed fields and If-Match → new version, or removal |
 | POST /screens/{id}/pairings | Administrator request → single-use random code, 10-minute lifetime |
 | POST /devices/claim | Code and public key → binding ID, pending admin fingerprint confirmation |
+| GET /screens/{id}/bindings | Current, pending and revoked bindings with fingerprints |
+| POST /bindings/{id}/confirm | Fingerprint → current binding, previous one revoked |
+| POST /bindings/{id}/revoke | Reason → revoked binding |
 | POST /devices/challenges, POST /devices/tokens | Binding ID → one-use nonce, then signed nonce → 15-minute token |
-| POST /assets | Type, length and digest → asset ID and constrained upload URL. Storage completion triggers inspection. |
-| POST /notices, POST /campaigns | Draft fields → revision ID and ETag |
-| POST /campaigns/{id}/approve | Revision and reviewer → approved revision |
-| POST /publications | Revision, targets, interval and If-Match → 202 publication ID |
+| POST /assets | Type, source length and source digest → asset ID and constrained upload URL. Storage completion triggers inspection. |
+| GET /assets, GET /assets/{id} | Processing state, normalized digest or failure code |
+| GET, POST /notices, GET, POST /campaigns | Draft fields → revision ID and ETag |
+| GET, PATCH /notices/{id}, GET, PATCH /campaigns/{id} | Draft fields and If-Match → new revision ID and ETag |
+| POST /campaigns/{id}/approve, POST /campaigns/{id}/reject | Revision → decision attributed to the authenticated administrator |
+| GET, POST /publications | Revision, targets, interval and If-Match → 202 publication ID |
 | GET /publications/{id} | Per-screen delivery status and last error |
 | POST /publications/{id}/withdraw | Reason → 202 replacement job |
+| GET /audit-events | Filtered history as JSON or CSV export |
 | GET /device/manifest | If-None-Match → 304 or 200 signed schedule with ETag |
 | GET /device/assets/{digest} | Authorized manifest membership → fresh short-lived download URL |
-| POST /device/heartbeat | Active generation, renderer progress, clock, disk, temperature and errors → server time and receipt |
+| POST /device/heartbeat | Active, staged and highest accepted generation, supported schemas, renderer progress, clock, disk, temperature, queued events and errors → server time and receipt |
 | POST /device/events | Up to 100 playback events → acknowledged IDs and per-item errors |
 
-Require Idempotency-Key for publishing and withdrawal. Persist the result per actor and key for 24 hours. Return 409 for different payloads reusing a key, 412 for stale edits, 422 for invalid schedules, 401 for invalid identity and 404 for inaccessible tenant resources. Return code, field errors and requestId without sensitive details. Honor Retry-After on 429.
+Require Idempotency-Key for publishing and withdrawal. Persist the result per actor and key for 24 hours. Return 409 for different payloads reusing a key, 412 for stale edits, 422 for invalid schedules, 401 for invalid identity, 403 for a forbidden action on a visible resource and 404 for inaccessible tenant resources. Return code, field errors and requestId without sensitive details. Honor Retry-After on 429.
 
 ## Example decoded manifest payload
 
@@ -84,16 +104,18 @@ Require Idempotency-Key for publishing and withdrawal. Persist the result per ac
 }
 ```
 
+This example shows the basic structure. [Decision 0012](decisions/0012-manifest-format-and-signing-keys.md) defines the complete schema, including issue time, branding, weekly hours, revision IDs and feed values, and takes precedence where they differ.
+
 Include the venue locale in each signed manifest. Support BCP 47 language tags for Portuguese (pt-BR), English (en), Spanish (es) and French (fr). Bundle all four translation catalogs locally for offline playback. Share message keys between preview and player. Translate stable API error codes in the client. Check catalog completeness and placeholder consistency in CI.
 
-Media items add digest, position and durationMs. Asset entries carry SHA-256 digest, byte length and MIME type. Feed items carry source, observedAt and expiry. Use a standard signed JWS envelope with a pinned verification key and key ID. Keep signing keys in managed secret storage. Ship overlapping trusted keys before rotating.
+Media items add digest, position and durationMs. Asset entries carry SHA-256 digest, byte length and MIME type. Feed items carry source, observedAt and expiry. Use a compact JWS envelope signed with Ed25519, a pinned verification key and key ID. Decision 0012 also covers the header, rotation and key compromise. Keep signing keys in managed secret storage. Ship overlapping trusted keys before rotating.
 
 ## Synchronization and failure handling
 
-1. Commit a publication and outbox entry together. Serialize compilation per screen, recompute from current approved revisions and increment generation. Renew the 96-hour manifest lease daily. Bound each item's end by its rights expiry.
+1. Commit a publication and outbox entry together. Serialize compilation per screen, recompute from current publishable revisions and increment generation. A notice is publishable without approval. A campaign needs approval of its exact revision. Renew the 96-hour manifest lease when 84 hours or less remain. Renewal creates a new generation and ETag. Bound each item's end by its rights expiry.
 2. Poll every 30 seconds with jitter. Retry transient failures with exponential backoff up to five minutes and poll immediately on network restoration. Fetch only changed content. Cache hits avoid video traffic when quotes change.
 3. Verify signature, binding, schema, validity and increasing generation before staging. Resume partial downloads with Range and a stable object version. Restart if the version changes. Verify length and digest. Never activate a partial set.
 4. Flush files to durable storage, rename into the digest cache and commit the active pointer in a SQLite transaction. Keep the previous verified set for crash recovery. Preserve the highest accepted generation. Correct bad content by publishing a higher generation.
-5. Use a battery-backed RTC and synchronized UTC. If time is untrusted after reboot, the lease expires or no valid set exists, show a bundled neutral slate until recovery. Expire items locally even without connectivity. A disconnected player cannot receive revocation instantly.
+5. Use a battery-backed RTC and synchronized UTC. [Decision 0004](decisions/0004-clock-trust-and-time-zones.md) defines trusted time. If time is untrusted after reboot, the lease expires or no valid set exists, show a bundled neutral slate until recovery. Expire items locally even without connectivity. A disconnected player cannot receive revocation instantly.
 6. Queue events durably with event ID, binding, revision, actual start, played milliseconds and completed/interrupted/failed outcome. Retry until acknowledged. Deduplicate at ingestion. Keep seven days of pending events, count losses and flag incomplete reporting. Playback records describe renderer activity only.
 7. Reserve 20% free disk. Evict unreferenced media first. If staging cannot fit, keep the active set and report insufficient storage. Separate software releases from content updates.
