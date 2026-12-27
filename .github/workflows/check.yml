@@ -28,4 +28,6 @@ jobs:
       # Corepack installs the pnpm version and hash pinned in package.json.
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
+      # The version that the pinned Playwright package expects.
+      - run: pnpm --filter @lumora/renderer exec playwright install --with-deps --only-shell chromium
       - run: pnpm check
