@@ -83,8 +83,8 @@ export function checkDocs(
       const base = linkPath.startsWith('/') ? '.' : path.posix.dirname(file);
       resolved = path.posix.join(base, linkPath).replace(/(?<=.)\/$/, '');
     }
-    if (!files.has(resolved) && !directories.has(resolved))
-      return 'broken link';
+    const isFile = files.has(resolved) && !linkPath.endsWith('/');
+    if (!isFile && !directories.has(resolved)) return 'broken link';
 
     const document = documents.get(resolved);
     if (anchor && document && !document.anchors.has(anchor))
@@ -103,10 +103,29 @@ function parse(file: string, content: string): Document {
         document.anchors.add(slugger.slug(toString(node)));
         break;
       case 'html':
-        for (const [, id] of node.value.matchAll(/\s(?:id|name)="([^"]+)"/g)) {
-          if (id !== undefined) document.anchors.add(id);
+        for (const [, name, , value = ''] of node.value
+          .replace(/<!--.*?-->/gs, '')
+          .matchAll(/\s(id|name|href|src)\s*=\s*(["'])(.*?)\2/gis)) {
+          if (/^(id|name)$/i.test(name ?? '')) document.anchors.add(value);
+          else document.links.push({ target: value, line });
         }
         break;
+      case 'text': {
+        // A defined reference parses as a link, so one left in text is broken.
+        // Read the source, where escaped brackets keep their backslash.
+        const source = content.slice(
+          node.position?.start.offset,
+          node.position?.end.offset,
+        );
+        for (const [reference] of source.matchAll(
+          /(?<![\\\w\]])\[[^[\]]+\]\[[^[\]]+\]/g,
+        )) {
+          document.problems.push(
+            `${file}:${line}: undefined reference: ${reference}`,
+          );
+        }
+        break;
+      }
       case 'link':
       case 'image':
       case 'definition':

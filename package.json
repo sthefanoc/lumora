@@ -8,13 +8,14 @@
     "node": "^22.18.0"
   },
   "scripts": {
-    "check": "pnpm run format:check && pnpm run lint && pnpm run typecheck && pnpm run test && pnpm run docs:check",
+    "check": "pnpm run workspace:check && pnpm run format:check && pnpm run lint && pnpm run typecheck && pnpm run test && pnpm run docs:check",
     "docs:check": "node tools/check-docs.ts",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "lint": "eslint --max-warnings 0 .",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit && pnpm --recursive run typecheck"
+    "typecheck": "tsc --noEmit && pnpm --recursive run typecheck",
+    "workspace:check": "node tools/check-workspace.ts"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

@@ -27,6 +27,9 @@ describe('checkDocs', () => {
     '[reference][ref]\n\n[ref]: docs/guide.md',
     '[external](https://example.com/missing)',
     '`[code](missing.md)`',
+    '<a href="docs/guide.md#same">HTML link</a>',
+    '<!-- <a href="missing.md">comment</a> -->',
+    '\\[escaped][nope] and matrix[0][1]',
     '```json\n{ "valid": true }\n```',
     '```jsonc\n{ /* not JSON */ }\n```',
   ])('accepts %j', (readme) => {
@@ -47,6 +50,10 @@ describe('checkDocs', () => {
     ],
     ['![image](missing.png)', 'README.md:1: broken link: missing.png'],
     ['[ref]: missing.md', 'README.md:1: broken link: missing.md'],
+    ['[slash](docs/guide.md/)', 'README.md:1: broken link: docs/guide.md/'],
+    ['<a href="missing.md">x</a>', 'README.md:1: broken link: missing.md'],
+    ["<img src='missing.png'>", 'README.md:1: broken link: missing.png'],
+    ['[a][nope]', 'README.md:1: undefined reference: [a][nope]'],
     ['[bad](%ZZ)', 'README.md:1: malformed link: %ZZ'],
     [
       '| a |\n| --- |\n| [cell](missing.md) |',
