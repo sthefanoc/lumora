@@ -429,11 +429,20 @@ BEGIN
       ON m.organization_id = t.organization_id AND m.screen_id = t.screen_id
       AND m.generation >= t.first_generation
       AND (t.removed_generation IS NULL OR m.generation < t.removed_generation)
+    -- The same digest can belong to several assets with different rights.
+    -- Use the exact revision and the rights recorded at compilation.
+    LEFT JOIN public.campaign_revisions r
+      ON r.organization_id = p.organization_id AND r.id = p.campaign_revision_id
+    LEFT JOIN public.manifest_assets a
+      ON a.organization_id = m.organization_id AND a.screen_id = m.screen_id
+      AND a.generation = m.generation AND a.binding_id = m.binding_id
+      AND a.asset_id = r.asset_id
     WHERE t.organization_id = NEW.organization_id AND t.screen_id = NEW.screen_id
+      AND (p.campaign_revision_id IS NULL OR a.asset_id IS NOT NULL)
       AND NEW.revision_id IN (p.notice_revision_id, p.campaign_revision_id)
       AND m.binding_id = NEW.binding_id
       AND NEW.started_at >= greatest(p.starts_at, m.issued_at) - interval '2 minutes'
-      AND NEW.started_at < least(p.ends_at, m.valid_until) + interval '2 minutes');
+      AND NEW.started_at < least(p.ends_at, m.valid_until, a.rights_expire_at) + interval '2 minutes');
   RETURN NEW;
 END
 $$;
@@ -596,6 +605,12 @@ CREATE POLICY worker_insert ON public.manifest_assets FOR INSERT TO lumora_worke
   WITH CHECK (organization_id = (SELECT app.worker_organization_id())
     AND screen_id = (SELECT app.compiled_screen_id()));
 
+CREATE POLICY functions_select ON public.manifest_assets FOR SELECT TO lumora_functions
+  USING (binding_id = (SELECT app.device_binding_id()));
+CREATE POLICY functions_select ON public.campaign_revisions FOR SELECT TO lumora_functions
+  USING (EXISTS (
+    SELECT FROM public.manifest_assets a WHERE a.organization_id = campaign_revisions.organization_id
+      AND a.asset_id = campaign_revisions.asset_id));
 CREATE POLICY functions_select ON public.publications FOR SELECT TO lumora_functions USING (true);
 CREATE POLICY functions_select ON public.campaign_decisions FOR SELECT TO lumora_functions USING (true);
 CREATE POLICY functions_select ON public.publication_targets FOR SELECT TO lumora_functions USING (true);
@@ -650,6 +665,9 @@ GRANT SELECT, UPDATE (first_generation, removed_generation)
   ON public.publication_targets TO lumora_worker;
 GRANT INSERT ON public.manifest_assets TO lumora_worker;
 
+GRANT SELECT (organization_id, id, asset_id) ON public.campaign_revisions TO lumora_functions;
+GRANT SELECT (organization_id, screen_id, binding_id, generation, asset_id, rights_expire_at)
+  ON public.manifest_assets TO lumora_functions;
 GRANT SELECT ON public.publications, public.campaign_decisions TO lumora_functions;
 GRANT SELECT, INSERT (organization_id, venue_id, publication_id, screen_id)
   ON public.publication_targets TO lumora_functions;
