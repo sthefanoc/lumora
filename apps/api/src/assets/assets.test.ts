@@ -1,4 +1,7 @@
 import { createHash } from 'node:crypto';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { withJob, claimJob, createDatabase, finishJob } from '@lumora/db';
 import type { PresignedUpload } from '@lumora/storage';
 import { openTestStorage } from '@lumora/storage/testing';
@@ -21,9 +24,11 @@ let a: Tenant;
 let b: Tenant;
 let operator: Client;
 let operatorId: string;
+let directory: string;
 
 beforeAll(async () => {
   await openTestStorage();
+  directory = await mkdtemp(path.join(tmpdir(), 'lumora-assets-test-'));
   service = await TestService.start();
   admin = new pg.Client({ connectionString: service.database.adminUrl });
   await admin.connect();
@@ -42,6 +47,7 @@ afterAll(async () => {
   }
   await admin.end();
   await service.stop();
+  await rm(directory, { recursive: true });
 });
 
 const content = 'an uploaded file';
@@ -164,6 +170,32 @@ describe('an upload', () => {
     ).toMatchObject({ state: 'uploading' });
   });
 
+  it('cannot be completed with a file of another length', async () => {
+    const created = await create();
+    const key = `quarantine/${a.id}/${created.id}`;
+    const file = path.join(directory, created.id);
+    await writeFile(file, 'short');
+    const description = {
+      digest: createHash('sha256').update('short').digest('hex'),
+      byteLength: 5,
+      mimeType: 'image/png',
+    };
+    // The URL refuses this, so the test writes with the storage credentials.
+    const storage = await openTestStorage();
+    await storage.upload(key, file, description, AbortSignal.timeout(10_000));
+    expect(await complete(a.administrator, created.id)).toMatchObject(
+      failure(409, 'upload_incomplete'),
+    );
+    expect(await jobs(created.id)).toEqual([
+      { kind: 'asset.clean', hours: 24 },
+    ]);
+    // The announced file can still arrive.
+    await send(created);
+    expect(await complete(a.administrator, created.id)).toMatchObject({
+      status: 202,
+    });
+  });
+
   it.each([
     ['mimeType', 'image/svg+xml', 'invalid_value'],
     ['mimeType', 'text/html', 'invalid_value'],
@@ -205,6 +237,84 @@ describe('an upload', () => {
     ]);
     const signature = new URL(upload.url).searchParams.get('X-Amz-Signature')!;
     expect(service.logs.join('')).not.toContain(signature);
+  });
+});
+
+describe('the limit for pending uploads', () => {
+  const refused = failure(409, 'upload_limit_reached');
+  let limited: TestService;
+  let c: Tenant;
+  let d: Tenant;
+  let superuser: pg.Client;
+
+  beforeAll(async () => {
+    limited = await TestService.start({ PENDING_UPLOAD_LIMIT: '2' });
+    superuser = new pg.Client({ connectionString: limited.database.adminUrl });
+    await superuser.connect();
+    await limited.addOperator('operator');
+    c = await limited.createTenant(limited.client('operator'), 'c');
+    d = await limited.createTenant(limited.client('operator'), 'd');
+  }, 60_000);
+
+  afterAll(async () => {
+    const storage = await openTestStorage();
+    for (const key of await storage.list(`quarantine/${c.id}/`)) {
+      await storage.delete(key);
+    }
+    await superuser.end();
+    await limited.stop();
+  });
+
+  const announce = (tenant: Tenant) =>
+    tenant.administrator.request('POST', '/assets', { body: announcement() });
+
+  it('holds for each organization, also for parallel requests', async () => {
+    const answers = await Promise.all([1, 2, 3, 4].map(() => announce(c)));
+    expect(answers.map(({ status }) => status).sort()).toEqual([
+      201, 201, 409, 409,
+    ]);
+    expect(await announce(c)).toMatchObject(refused);
+    expect(await announce(d)).toMatchObject({ status: 201 });
+  });
+
+  it('forgets uploads whose URL has expired, but not when they complete', async () => {
+    const expire = () =>
+      superuser.query(
+        `UPDATE assets SET created_at = now() - interval '16 minutes'
+         WHERE organization_id = $1`,
+        [c.id],
+      );
+    await expire();
+    const created = [await create(c), await create(c)];
+    expect(await announce(c)).toMatchObject(refused);
+    await expire();
+    created.push(await create(c));
+    for (const upload of created) expect(await send(upload)).toBe(200);
+    await expire();
+
+    const ids = created.map(({ id }) => id);
+    const answers = await Promise.all(
+      ids.map((id) => complete(c.administrator, id)),
+    );
+    expect(answers.map(({ status }) => status).sort()).toEqual([202, 202, 409]);
+    expect(await announce(c)).toMatchObject(refused);
+    // A repeated call for a file in the queue is not a new upload.
+    const waiting = ids[answers.findIndex(({ status }) => status === 409)]!;
+    const queued = ids[answers.findIndex(({ status }) => status === 202)]!;
+    expect(await complete(c.administrator, queued)).toMatchObject({
+      status: 202,
+    });
+
+    // Once the worker has finished one, the waiting upload can complete.
+    await superuser.query(
+      `UPDATE assets SET state = 'failed', failure_code = 'malformed_media'
+       WHERE id = $1`,
+      [queued],
+    );
+    expect(await complete(c.administrator, waiting)).toMatchObject({
+      status: 202,
+      body: { state: 'processing' },
+    });
   });
 });
 

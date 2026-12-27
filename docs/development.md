@@ -13,7 +13,7 @@ pnpm check
 
 `pnpm dev:up` needs Docker with Compose. The tests need PostgreSQL 16, by default the one it starts. To use another server, set `LUMORA_TEST_DATABASE_URL` to the URL of a superuser. Each test file creates its own database and roles and removes them. Without a server the tests fail instead of being skipped. Tests of uploads also need S3-compatible storage, by default the one that `pnpm dev:up` starts. Set `LUMORA_TEST_STORAGE_ENDPOINT` to use another one with the same bucket and keys.
 
-The worker and its tests need ffmpeg and bubblewrap on Linux. Install them as described in [host requirements](worker.md#host-requirements), including the AppArmor profile on Ubuntu. The tests never run without the sandbox.
+The worker and its tests need ffmpeg and bubblewrap on Linux with an x86-64 processor. Install them as described in [host requirements](worker.md#host-requirements), including the AppArmor profile on Ubuntu. The tests never run without the sandbox.
 
 The browser tests need the Chromium build of the pinned Playwright version. Install it once:
 

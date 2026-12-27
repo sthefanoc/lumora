@@ -8,13 +8,17 @@ import {
 } from './assets.ts';
 import { loadConfig } from './config.ts';
 import { createLog } from './log.ts';
+import { assertHostLimits } from './host.ts';
 import { runQueue } from './queue.ts';
 import { assertSandbox } from './sandbox.ts';
 
 const config = loadConfig(process.env);
 const log = createLog((line) => process.stdout.write(line));
-if (process.getuid?.() === 0 && config.environment !== 'development') {
-  throw new Error('The worker must not run as root');
+if (config.environment !== 'development') {
+  if (process.getuid?.() === 0) {
+    throw new Error('The worker must not run as root');
+  }
+  await assertHostLimits();
 }
 // There is no way to process media without the sandbox.
 await assertSandbox();

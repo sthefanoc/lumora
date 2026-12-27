@@ -18,6 +18,7 @@ The API reads environment variables at start and refuses an invalid configuratio
 | `STORAGE_BUCKET` | Name of the private bucket |
 | `STORAGE_REGION` | Region for signatures, `us-east-1` by default |
 | `STORAGE_ACCESS_KEY_ID`, `STORAGE_SECRET_ACCESS_KEY` | Credentials for the bucket |
+| `PENDING_UPLOAD_LIMIT` | Uploads of one organization that may wait at the same time, 20 by default. See [upload](worker.md#upload). |
 | `HOST`, `PORT` | Listening address, `0.0.0.0` and `8080` by default |
 | `TRUSTED_PROXIES` | Comma-separated addresses or CIDR networks of the proxies in front of the API. Empty by default. |
 | `RATE_LIMIT_CLAIMS` | Pairing claims per minute and source address, 10 by default |
@@ -68,7 +69,7 @@ An error has a stable `code`, `fieldErrors` with a `path` and `code` each, and t
 | 401 | `invalid_token`, `binding_revoked` |
 | 403 | `forbidden`, `mfa_required`, `binding_pending` |
 | 404 | `not_found`, `manifest_not_available` |
-| 409 | `already_member`, `binding_not_pending`, `invitation_not_expired`, `last_administrator`, `organization_has_member`, `public_key_in_use`, `upload_incomplete` |
+| 409 | `already_member`, `binding_not_pending`, `invitation_not_expired`, `last_administrator`, `organization_has_member`, `public_key_in_use`, `upload_incomplete`, `upload_limit_reached` |
 | 412 | `version_mismatch` |
 | 413, 415 | `payload_too_large`, `unsupported_media_type` |
 | 422 | `invalid_request`, `organization_required` |
@@ -91,7 +92,7 @@ The field codes are `required`, `invalid_value`, `too_short`, `too_long`, `unkno
 
 | Role | Use |
 | --- | --- |
-| Schema owner | Runs migrations and the operator command. Needs `CREATEROLE` for the first migration. Not a superuser. |
+| Schema owner | Runs migrations and the operator command. Not a superuser. Needs `CREATEROLE` for the migrations that create a group role: `20261227120000_tenancy` and `20261228120000_assets_and_jobs`. Give it before an upgrade that contains one of them, and take it back afterwards. |
 | `lumora_api` | Group role with the rights of the API. It cannot sign in. Create a login role for each environment and add it: `CREATE ROLE api_login LOGIN PASSWORD '…' IN ROLE lumora_api`. |
 | `lumora_worker` | Group role with the rights of the [worker](worker.md#queue). It also needs its own login role, which must not be a member of `lumora_api`. |
 | `lumora_functions` | Owns the restricted functions and cannot sign in. Never add a member other than the schema owner. |

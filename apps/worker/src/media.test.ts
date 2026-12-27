@@ -426,6 +426,21 @@ describe('clips', () => {
     });
   });
 
+  it('count their average frame rate, and never exceed 30 afterwards', async () => {
+    // Half a second at 120 frames per second, then a last frame for 1.5 s.
+    const source = await clip(
+      's=320x240:r=120:d=2',
+      ...['-vf', "select='lt(t,0.5)+gte(t,1.99)'", '-fps_mode', 'vfr'],
+    );
+    const [before] = (await ffprobe(source)).streams;
+    expect(before).toMatchObject({ r_frame_rate: '120/1' });
+    const { output } = await normalize(source, 'video/mp4');
+    const { streams } = await ffprobe(output);
+    expect(streams).toMatchObject([
+      { avg_frame_rate: '30/1', r_frame_rate: '30/1' },
+    ]);
+  });
+
   it('in HEVC are accepted', async () => {
     const source = file('mp4');
     await ffmpeg(

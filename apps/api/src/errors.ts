@@ -27,6 +27,7 @@ export const errorCodes = {
   organization_has_member: 409,
   public_key_in_use: 409,
   upload_incomplete: 409,
+  upload_limit_reached: 409,
   version_mismatch: 412,
   payload_too_large: 413,
   unsupported_media_type: 415,

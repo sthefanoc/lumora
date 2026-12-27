@@ -47,6 +47,7 @@ describe('loadConfig', () => {
         accessKeyId: 'storage-key-id',
         secretAccessKey: 'storage-secret',
       },
+      pendingUploadLimit: 20,
       trustedProxies: [],
       rateLimits: {
         claims: 10,
@@ -77,6 +78,7 @@ describe('loadConfig', () => {
     ['TRUSTED_PROXIES', '0.0.0.0/0'],
     ['TRUSTED_PROXIES', '10.0.0.0/33'],
     ['RATE_LIMIT_CLAIMS', '0'],
+    ['PENDING_UPLOAD_LIMIT', '0'],
     ['RATE_LIMIT_DEVICE_TOKENS', 'none'],
   ])('refuses %s=%s', (name, value) => {
     expect(() => loadConfig({ ...production, [name]: value })).toThrow(name);

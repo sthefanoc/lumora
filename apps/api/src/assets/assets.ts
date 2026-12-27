@@ -16,7 +16,12 @@ import {
   type AssetState,
   type Prisma,
 } from '@lumora/db';
-import { MAX_SOURCE_BYTES, quarantineKey, Storage } from '@lumora/storage';
+import {
+  MAX_SOURCE_BYTES,
+  quarantineKey,
+  Storage,
+  UPLOAD_URL_SECONDS,
+} from '@lumora/storage';
 import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { ApiError, describe, invalidField, issue } from '../errors.ts';
@@ -29,6 +34,8 @@ import {
   SchemaPipe,
   toPage,
 } from '../http.ts';
+import type { Config } from '../config.ts';
+import { CONFIG } from '../tokens.ts';
 import { Tenancy, type TenantScope } from '../tenancy.ts';
 
 const createSchema = z.strictObject({
@@ -76,13 +83,16 @@ const present = (asset: Asset) => ({
 export class AssetsController {
   readonly #tenancy: Tenancy;
   readonly #storage: Storage;
+  readonly #pendingLimit: number;
 
   constructor(
     @Inject(Tenancy) tenancy: Tenancy,
     @Inject(Storage) storage: Storage,
+    @Inject(CONFIG) { pendingUploadLimit }: Config,
   ) {
     this.#tenancy = tenancy;
     this.#storage = storage;
+    this.#pendingLimit = pendingUploadLimit;
   }
 
   @Get()
@@ -123,6 +133,12 @@ export class AssetsController {
         throw invalidField('rightsExpireAt', 'must_be_future');
       }
       const { organizationId } = scope;
+      const urlsSince = now.getTime() - UPLOAD_URL_SECONDS * 1000;
+      await this.#requireCapacity(scope, [
+        { state: 'processing' },
+        // Later than that, storage accepts no file any more.
+        { state: 'uploading', createdAt: { gt: new Date(urlsSince) } },
+      ]);
       const asset = await scope.transaction.asset.create({
         data: {
           organizationId,
@@ -161,7 +177,7 @@ export class AssetsController {
 
   /**
    * Starts processing once storage holds the file. A repeated call returns the
-   * current state and starts nothing.
+   * current state and starts nothing. At the limit it can be repeated later.
    */
   @Post(':id/complete')
   @HttpCode(202)
@@ -186,9 +202,14 @@ export class AssetsController {
         request.log.error({ error: describe(error) }, 'storage_unavailable');
         throw new ApiError('storage_unavailable');
       });
-    if (length === null) throw new ApiError('upload_incomplete');
+    if (length !== asset.sourceLength) throw new ApiError('upload_incomplete');
 
     return this.#tenancy.organization(request, async (scope) => {
+      // After the lock, so that a parallel call has finished.
+      await lockUploads(scope);
+      const current = await findAsset(scope, id);
+      if (current.state !== 'uploading') return present(current);
+      await this.#requireCapacity(scope, [{ state: 'processing' }]);
       const { count } = await scope.transaction.asset.updateMany({
         where: { organizationId, id, state: 'uploading' },
         data: { state: 'processing', updatedAt: new Date() },
@@ -201,6 +222,28 @@ export class AssetsController {
       return present(await findAsset(scope, id));
     });
   }
+
+  /** Keeps one organization from filling the queue that all share. */
+  async #requireCapacity(
+    scope: TenantScope,
+    pending: Prisma.AssetWhereInput[],
+  ): Promise<void> {
+    await lockUploads(scope);
+    const count = await scope.transaction.asset.count({
+      where: { organizationId: scope.organizationId, OR: pending },
+    });
+    if (count >= this.#pendingLimit) throw new ApiError('upload_limit_reached');
+  }
+}
+
+/** Serializes uploads of an organization, so that the limit is exact. */
+async function lockUploads({
+  transaction,
+  organizationId,
+}: TenantScope): Promise<void> {
+  await transaction.$executeRaw`
+    SELECT pg_advisory_xact_lock(
+      hashtextextended('uploads ' || ${organizationId}::uuid::text, 0))`;
 }
 
 async function findAsset(

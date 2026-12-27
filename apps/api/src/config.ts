@@ -20,6 +20,8 @@ export interface Config {
   };
   consoleUrl: string;
   storage: StorageConfig;
+  /** Uploads of one organization that wait for a file or for the worker. */
+  pendingUploadLimit: number;
   /** Proxies whose X-Forwarded-For names the real source address. */
   trustedProxies: readonly string[];
   /** Requests per minute (decision 0008). */
@@ -56,7 +58,7 @@ const isNetwork = (value: string) => {
   );
 };
 
-const perMinute = (value: number) =>
+const limit = (value: number) =>
   z.coerce.number().int().min(1).max(100_000).default(value);
 
 const url = z.url({ protocol: /^https?$/ }).refine((value) => {
@@ -96,12 +98,13 @@ const environmentSchema = z
       (values) => values.every(isNetwork),
       'Expected IP addresses or networks',
     ),
-    RATE_LIMIT_CLAIMS: perMinute(10),
-    RATE_LIMIT_DEVICE_AUTHENTICATION: perMinute(600),
-    RATE_LIMIT_DEVICE_TOKENS: perMinute(10),
-    RATE_LIMIT_EVENT_BATCHES: perMinute(120),
-    RATE_LIMIT_HEARTBEATS: perMinute(10),
-    RATE_LIMIT_FAILED_SIGN_INS: perMinute(30),
+    PENDING_UPLOAD_LIMIT: limit(20),
+    RATE_LIMIT_CLAIMS: limit(10),
+    RATE_LIMIT_DEVICE_AUTHENTICATION: limit(600),
+    RATE_LIMIT_DEVICE_TOKENS: limit(10),
+    RATE_LIMIT_EVENT_BATCHES: limit(120),
+    RATE_LIMIT_HEARTBEATS: limit(10),
+    RATE_LIMIT_FAILED_SIGN_INS: limit(30),
   })
   .superRefine((env, context) => {
     const report = (name: keyof typeof env, message: string) => {
@@ -169,6 +172,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     },
     consoleUrl: data.CONSOLE_URL.replace(/\/$/, ''),
     storage: readStorageConfig(data),
+    pendingUploadLimit: data.PENDING_UPLOAD_LIMIT,
     trustedProxies: data.TRUSTED_PROXIES,
     rateLimits: {
       claims: data.RATE_LIMIT_CLAIMS,

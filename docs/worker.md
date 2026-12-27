@@ -6,8 +6,10 @@ The worker turns uploads into files that players can show, and removes files tha
 
 1. The console sends the type, length and SHA-256 digest of the source file and the end of its usage rights to POST `/v1/assets`. The answer has the asset and an `upload` with `method`, `url`, `headers` and `expiresAt`.
 2. The browser sends the file to that URL with exactly those headers. Storage refuses another length, digest, type, key or method, and any request after 15 minutes.
-3. POST `/v1/assets/{id}/complete` starts processing. It answers 409 `upload_incomplete` when storage does not have the file yet. Repeating it returns the current state and starts nothing.
+3. POST `/v1/assets/{id}/complete` starts processing. It answers 409 `upload_incomplete` while storage has no file of the announced length. Repeating it returns the current state and starts nothing.
 4. GET `/v1/assets/{id}` shows `processing`, then `ready` or `failed` with a `failureCode`.
+
+An organization can have 20 uploads waiting at the same time, so that it cannot fill the queue that all share. `PENDING_UPLOAD_LIMIT` of the API changes the number. Starting an upload counts files in processing and uploads whose URL is still valid. Completing one counts files in processing. At the limit both answer 409 `upload_limit_reached`, and the client can try again later.
 
 Only administrators can upload for now. They and operators with a grant can read assets. The assets of a published notice or campaign become visible to editors with the publishing routes.
 
@@ -21,7 +23,7 @@ Only administrators can upload for now. They and operators with a grant can read
 | `unsupported_media` | A codec other than H.264 or HEVC, high dynamic range, or no picture |
 | `dimensions_out_of_range` | Above the limits, or less than 16 pixels wide or high |
 | `multiple_frames` | An animated PNG |
-| `frame_rate_too_high`, `duration_too_long` | Above 60 frames per second or 30 seconds |
+| `frame_rate_too_high`, `duration_too_long` | Above 60 frames per second on average, or 30 seconds. A short burst can be faster. The result never exceeds 30. |
 | `processing_limit_exceeded` | Processing reached its limit of time, memory or output |
 | `rights_expired` | The rights ended before processing did |
 | `processing_failed` | Five attempts ended without a result |
@@ -43,16 +45,27 @@ Uploads are under `quarantine/{organization}/{asset}` in the bucket, results und
 
 These apply to a deployment, to CI and to local development:
 
-- Linux with `/usr/bin/ffmpeg` and `/usr/bin/ffprobe` 6.1 or later, `/usr/bin/bwrap` 0.8 or later and `/usr/bin/prlimit`. On Ubuntu 24.04: `sudo apt-get install ffmpeg bubblewrap`.
-- Permission for bubblewrap to create user namespaces. Ubuntu 24.04 restricts them, so install the AppArmor profile, which allows them for `/usr/bin/bwrap` only:
+- Linux on an x86-64 processor. The system call filter has a list for this architecture only, and the worker does not start on another one.
+- `/usr/bin/ffmpeg` and `/usr/bin/ffprobe` 6.1 or later, `/usr/bin/bwrap` 0.8 or later and `/usr/bin/prlimit`. On Ubuntu 24.04: `sudo apt-get install ffmpeg bubblewrap`.
+- Permission for bubblewrap to create user namespaces. Ubuntu 24.04 restricts them, so install the AppArmor profile, which allows them for `/usr/bin/bwrap`:
 
 ```sh
 sudo install -m 644 deploy/worker/bwrap.apparmor /etc/apparmor.d/lumora-bwrap
 sudo apparmor_parser --replace /etc/apparmor.d/lumora-bwrap
 ```
 
+Any local program can start another one through bubblewrap. On a host with this profile, the restriction therefore no longer stops a local attacker. Give the worker its own host or virtual machine, without other untrusted programs.
+
 - A user other than root. The worker refuses root outside development.
-- A temporary directory with at least 1 GiB free, and 2 GiB of memory for each worker process. In a container, also set these as limits of the container. Container runtimes often forbid user namespaces, so test the image with its final security profile.
+- Outside development, a limit for memory and one for processes on the control group of each worker, with cgroup v2. The worker reads `memory.max` and `pids.max` when it starts and ends with an error when one is missing. It does not judge the values.
+- A temporary directory with at least 1 GiB free.
+
+| Deployment | Limits for one worker process |
+| --- | --- |
+| systemd | `MemoryMax=3G`, `TasksMax=256` and `OOMPolicy=continue`, so that the end of a media tool does not stop the service |
+| Container | `--memory=3g --pids-limit=256`, or the same settings of the orchestrator |
+
+These values are calculated from the limits below and have not been measured in a deployment. Container runtimes often forbid user namespaces, so test the image with its final security profile.
 
 Do not turn off the restriction of user namespaces for the whole system. The worker tries the sandbox when it starts and ends with an error when it does not work. There is no way to process media without it, in any environment. On another operating system, run the worker and its tests in a Linux virtual machine.
 
@@ -62,8 +75,19 @@ Uploads are hostile input. The worker itself reads only their first bytes and th
 
 - New user, network, process, mount and other namespaces, with no network, no capabilities and an unprivileged user.
 - No environment variables, so no credentials. Only system libraries, the source as a read-only file and one output file are visible.
-- 1 GiB of private memory and 2 GiB of address space for each process, 110 MiB of output and 10 minutes for all steps. The kernel ends the tools when the worker ends.
+- A system call filter that allows only the calls the tools need. Sockets of every family, new processes, files in memory, kernel keyrings, `io_uring` and `userfaultfd` are refused. `apps/worker/src/seccomp.ts` has the list.
+- 110 MiB of output and 10 minutes for all steps. The kernel ends the tools when the worker ends.
 - A fixed demuxer for the announced type and only the decoders it needs. The `file` protocol is the only one, so playlists and references inside a file lead nowhere.
+
+Memory and processes are limited twice:
+
+| Limit | Set by | Holds for |
+| --- | --- | --- |
+| 1 GiB of private memory, 2 GiB of address space | Worker, in every environment | The whole sandbox, because the filter allows a single process with threads |
+| 64 threads | Worker | All sandboxes of the user. It has no effect when the worker runs as root, which only development allows. |
+| `memory.max`, `pids.max` | Deployment. The worker checks that they exist. | The worker and its sandboxes together, also for memory of the kernel |
+
+After an update of ffmpeg or the C library, run the worker's tests on the new version. A tool that needs another system call fails with `Operation not permitted`.
 
 Each job has a private temporary directory that is deleted when the job ends. A start removes directories older than one hour, which a crash can leave behind.
 

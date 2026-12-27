@@ -1,6 +1,8 @@
 # Ubuntu 24.04 and later keep unprivileged programs from creating user
-# namespaces. This profile allows it for bubblewrap only. The restriction stays
-# in place for every other program.
+# namespaces. This profile allows it for bubblewrap. Any local program can start
+# another one through bubblewrap, so on this host the restriction no longer
+# stops a local attacker. Run the worker on a host or virtual machine without
+# other untrusted programs.
 #
 #   sudo install -m 644 deploy/worker/bwrap.apparmor /etc/apparmor.d/lumora-bwrap
 #   sudo apparmor_parser --replace /etc/apparmor.d/lumora-bwrap

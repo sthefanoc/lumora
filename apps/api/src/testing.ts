@@ -163,6 +163,7 @@ export class TestService {
       // Tests fail to sign in more often than the default allows. The tests of
       // the limits use the defaults.
       RATE_LIMIT_FAILED_SIGN_INS: '1000',
+      PENDING_UPLOAD_LIMIT: '1000',
       ...environment,
     });
     const connection = createDatabase({ url: config.databaseUrl });
