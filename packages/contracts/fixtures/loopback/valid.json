@@ -1,0 +1,600 @@
+{
+  "states": [
+    {
+      "name": "normal content",
+      "value": {
+        "mode": "normal",
+        "sequence": 2,
+        "now": "2027-04-01T12:00:10Z",
+        "locale": "pt-BR",
+        "timeZone": "America/Sao_Paulo",
+        "template": "portrait-v1",
+        "until": "2027-04-01T12:13:00Z",
+        "branding": {
+          "name": "Residencial Exemplo",
+          "logoDigest": "ba00bb08e0df8c1f325ecdb7fde344a9c642275fa30dd0ddbda754d9d242c1c2"
+        },
+        "notice": {
+          "title": "Manutenção da água",
+          "body": "A manutenção está prevista para o meio-dia."
+        },
+        "media": {
+          "playId": "8e4b2d17-6c3a-4f95-b0d8-1a7c9e5f3b26",
+          "digest": "32e81230b7ce2e02115fb0bd34d987554d8ee6f449e363e231692519ab87397a",
+          "mimeType": "image/png",
+          "durationMs": 10000
+        },
+        "feeds": [
+          {
+            "id": "5b0c6f1c-9a43-4b7e-8a57-0d9a4d1f2c22",
+            "kind": "feed",
+            "feed": "weather",
+            "source": "synthetic-weather",
+            "attribution": "Dados sintéticos",
+            "observedAt": "2027-04-01T11:45:00Z",
+            "fetchedAt": "2027-04-01T11:59:00Z",
+            "delayMinutes": 0,
+            "expiry": "2027-04-01T13:45:00Z",
+            "values": [
+              {
+                "location": "São Paulo",
+                "temperatureCelsius": 22.5,
+                "highCelsius": 27,
+                "lowCelsius": null,
+                "condition": "partly-cloudy"
+              }
+            ]
+          },
+          {
+            "id": "c1a7e0d2-4b38-4d6f-9f15-8e2b7a6c5d40",
+            "kind": "feed",
+            "feed": "headlines",
+            "source": "synthetic-headlines",
+            "attribution": "Dados sintéticos",
+            "observedAt": "2027-04-01T11:50:00Z",
+            "fetchedAt": "2027-04-01T11:59:00Z",
+            "delayMinutes": 0,
+            "expiry": "2027-04-01T13:50:00Z",
+            "values": [
+              {
+                "text": "Manchete sintética para testes",
+                "language": "pt-BR",
+                "publishedAt": "2027-04-01T11:40:00Z"
+              }
+            ]
+          },
+          {
+            "id": "7d2e9b3a-1c54-4e8a-b6f0-3a9d8c7e1f52",
+            "kind": "feed",
+            "feed": "equities",
+            "source": "synthetic-equities",
+            "attribution": "Dados sintéticos",
+            "observedAt": "2027-04-01T11:43:00Z",
+            "fetchedAt": "2027-04-01T11:59:00Z",
+            "delayMinutes": 15,
+            "expiry": "2027-04-01T12:13:00Z",
+            "values": [
+              {
+                "symbol": "EXMP3",
+                "name": "Example Company",
+                "exchange": "Example Exchange",
+                "currency": "BRL",
+                "value": "12.34",
+                "changePercent": "-0.50"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "branding only",
+      "value": {
+        "mode": "normal",
+        "sequence": 2,
+        "now": "2027-04-01T12:00:10Z",
+        "locale": "en",
+        "timeZone": "America/Sao_Paulo",
+        "template": "portrait-v1",
+        "until": "2027-04-01T12:13:00Z",
+        "branding": {
+          "name": "Residencial Exemplo",
+          "logoDigest": "ba00bb08e0df8c1f325ecdb7fde344a9c642275fa30dd0ddbda754d9d242c1c2"
+        },
+        "notice": null,
+        "media": null,
+        "feeds": []
+      }
+    },
+    {
+      "name": "a clip of 30 seconds",
+      "value": {
+        "mode": "normal",
+        "sequence": 2,
+        "now": "2027-04-01T12:00:10Z",
+        "locale": "pt-BR",
+        "timeZone": "America/Sao_Paulo",
+        "template": "portrait-v1",
+        "until": "2027-04-01T12:13:00Z",
+        "branding": {
+          "name": "Residencial Exemplo",
+          "logoDigest": "ba00bb08e0df8c1f325ecdb7fde344a9c642275fa30dd0ddbda754d9d242c1c2"
+        },
+        "notice": {
+          "title": "Manutenção da água",
+          "body": "A manutenção está prevista para o meio-dia."
+        },
+        "media": {
+          "playId": "8e4b2d17-6c3a-4f95-b0d8-1a7c9e5f3b26",
+          "digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "mimeType": "video/mp4",
+          "durationMs": 30000
+        },
+        "feeds": [
+          {
+            "id": "5b0c6f1c-9a43-4b7e-8a57-0d9a4d1f2c22",
+            "kind": "feed",
+            "feed": "weather",
+            "source": "synthetic-weather",
+            "attribution": "Dados sintéticos",
+            "observedAt": "2027-04-01T11:45:00Z",
+            "fetchedAt": "2027-04-01T11:59:00Z",
+            "delayMinutes": 0,
+            "expiry": "2027-04-01T13:45:00Z",
+            "values": [
+              {
+                "location": "São Paulo",
+                "temperatureCelsius": 22.5,
+                "highCelsius": 27,
+                "lowCelsius": null,
+                "condition": "partly-cloudy"
+              }
+            ]
+          },
+          {
+            "id": "c1a7e0d2-4b38-4d6f-9f15-8e2b7a6c5d40",
+            "kind": "feed",
+            "feed": "headlines",
+            "source": "synthetic-headlines",
+            "attribution": "Dados sintéticos",
+            "observedAt": "2027-04-01T11:50:00Z",
+            "fetchedAt": "2027-04-01T11:59:00Z",
+            "delayMinutes": 0,
+            "expiry": "2027-04-01T13:50:00Z",
+            "values": [
+              {
+                "text": "Manchete sintética para testes",
+                "language": "pt-BR",
+                "publishedAt": "2027-04-01T11:40:00Z"
+              }
+            ]
+          },
+          {
+            "id": "7d2e9b3a-1c54-4e8a-b6f0-3a9d8c7e1f52",
+            "kind": "feed",
+            "feed": "equities",
+            "source": "synthetic-equities",
+            "attribution": "Dados sintéticos",
+            "observedAt": "2027-04-01T11:43:00Z",
+            "fetchedAt": "2027-04-01T11:59:00Z",
+            "delayMinutes": 15,
+            "expiry": "2027-04-01T12:13:00Z",
+            "values": [
+              {
+                "symbol": "EXMP3",
+                "name": "Example Company",
+                "exchange": "Example Exchange",
+                "currency": "BRL",
+                "value": "12.34",
+                "changePercent": "-0.50"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "priority notice",
+      "value": {
+        "mode": "priority",
+        "sequence": 3,
+        "now": "2027-04-02T15:00:00Z",
+        "locale": "fr",
+        "timeZone": "America/Sao_Paulo",
+        "template": "portrait-v1",
+        "until": "2027-04-02T15:01:00Z",
+        "branding": {
+          "name": "Résidence Exemple",
+          "logoDigest": "ba00bb08e0df8c1f325ecdb7fde344a9c642275fa30dd0ddbda754d9d242c1c2"
+        },
+        "notice": {
+          "title": "Inspection de l'ascenseur",
+          "body": "Veuillez utiliser l'escalier jusqu'à la fin de l'inspection."
+        },
+        "media": null,
+        "feeds": []
+      }
+    },
+    {
+      "name": "slate: untrusted-time",
+      "value": {
+        "mode": "slate",
+        "sequence": 1,
+        "now": "2027-04-01T12:00:10Z",
+        "locale": "es",
+        "timeZone": "America/Sao_Paulo",
+        "template": "portrait-v1",
+        "until": null,
+        "reason": "untrusted-time"
+      }
+    },
+    {
+      "name": "slate: no-valid-set",
+      "value": {
+        "mode": "slate",
+        "sequence": 1,
+        "now": "2027-04-01T12:00:10Z",
+        "locale": "es",
+        "timeZone": "America/Sao_Paulo",
+        "template": "portrait-v1",
+        "until": null,
+        "reason": "no-valid-set"
+      }
+    },
+    {
+      "name": "slate: lease-expired",
+      "value": {
+        "mode": "slate",
+        "sequence": 1,
+        "now": "2027-04-01T12:00:10Z",
+        "locale": "es",
+        "timeZone": "America/Sao_Paulo",
+        "template": "portrait-v1",
+        "until": null,
+        "reason": "lease-expired"
+      }
+    },
+    {
+      "name": "slate: outside-hours",
+      "value": {
+        "mode": "slate",
+        "sequence": 1,
+        "now": "2027-04-01T12:00:10Z",
+        "locale": "es",
+        "timeZone": "America/Sao_Paulo",
+        "template": "portrait-v1",
+        "until": null,
+        "reason": "outside-hours"
+      }
+    },
+    {
+      "name": "a clip of 1 ms",
+      "value": {
+        "mode": "normal",
+        "sequence": 2,
+        "now": "2027-04-01T12:00:10Z",
+        "locale": "pt-BR",
+        "timeZone": "America/Sao_Paulo",
+        "template": "portrait-v1",
+        "until": "2027-04-01T12:13:00Z",
+        "branding": {
+          "name": "Residencial Exemplo",
+          "logoDigest": "ba00bb08e0df8c1f325ecdb7fde344a9c642275fa30dd0ddbda754d9d242c1c2"
+        },
+        "notice": {
+          "title": "Manutenção da água",
+          "body": "A manutenção está prevista para o meio-dia."
+        },
+        "media": {
+          "playId": "8e4b2d17-6c3a-4f95-b0d8-1a7c9e5f3b26",
+          "digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "mimeType": "video/mp4",
+          "durationMs": 1
+        },
+        "feeds": [
+          {
+            "id": "5b0c6f1c-9a43-4b7e-8a57-0d9a4d1f2c22",
+            "kind": "feed",
+            "feed": "weather",
+            "source": "synthetic-weather",
+            "attribution": "Dados sintéticos",
+            "observedAt": "2027-04-01T11:45:00Z",
+            "fetchedAt": "2027-04-01T11:59:00Z",
+            "delayMinutes": 0,
+            "expiry": "2027-04-01T13:45:00Z",
+            "values": [
+              {
+                "location": "São Paulo",
+                "temperatureCelsius": 22.5,
+                "highCelsius": 27,
+                "lowCelsius": null,
+                "condition": "partly-cloudy"
+              }
+            ]
+          },
+          {
+            "id": "c1a7e0d2-4b38-4d6f-9f15-8e2b7a6c5d40",
+            "kind": "feed",
+            "feed": "headlines",
+            "source": "synthetic-headlines",
+            "attribution": "Dados sintéticos",
+            "observedAt": "2027-04-01T11:50:00Z",
+            "fetchedAt": "2027-04-01T11:59:00Z",
+            "delayMinutes": 0,
+            "expiry": "2027-04-01T13:50:00Z",
+            "values": [
+              {
+                "text": "Manchete sintética para testes",
+                "language": "pt-BR",
+                "publishedAt": "2027-04-01T11:40:00Z"
+              }
+            ]
+          },
+          {
+            "id": "7d2e9b3a-1c54-4e8a-b6f0-3a9d8c7e1f52",
+            "kind": "feed",
+            "feed": "equities",
+            "source": "synthetic-equities",
+            "attribution": "Dados sintéticos",
+            "observedAt": "2027-04-01T11:43:00Z",
+            "fetchedAt": "2027-04-01T11:59:00Z",
+            "delayMinutes": 15,
+            "expiry": "2027-04-01T12:13:00Z",
+            "values": [
+              {
+                "symbol": "EXMP3",
+                "name": "Example Company",
+                "exchange": "Example Exchange",
+                "currency": "BRL",
+                "value": "12.34",
+                "changePercent": "-0.50"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "a JPEG still",
+      "value": {
+        "mode": "normal",
+        "sequence": 2,
+        "now": "2027-04-01T12:00:10Z",
+        "locale": "pt-BR",
+        "timeZone": "America/Sao_Paulo",
+        "template": "portrait-v1",
+        "until": "2027-04-01T12:13:00Z",
+        "branding": {
+          "name": "Residencial Exemplo",
+          "logoDigest": "ba00bb08e0df8c1f325ecdb7fde344a9c642275fa30dd0ddbda754d9d242c1c2"
+        },
+        "notice": {
+          "title": "Manutenção da água",
+          "body": "A manutenção está prevista para o meio-dia."
+        },
+        "media": {
+          "playId": "8e4b2d17-6c3a-4f95-b0d8-1a7c9e5f3b26",
+          "digest": "32e81230b7ce2e02115fb0bd34d987554d8ee6f449e363e231692519ab87397a",
+          "mimeType": "image/jpeg",
+          "durationMs": 10000
+        },
+        "feeds": [
+          {
+            "id": "5b0c6f1c-9a43-4b7e-8a57-0d9a4d1f2c22",
+            "kind": "feed",
+            "feed": "weather",
+            "source": "synthetic-weather",
+            "attribution": "Dados sintéticos",
+            "observedAt": "2027-04-01T11:45:00Z",
+            "fetchedAt": "2027-04-01T11:59:00Z",
+            "delayMinutes": 0,
+            "expiry": "2027-04-01T13:45:00Z",
+            "values": [
+              {
+                "location": "São Paulo",
+                "temperatureCelsius": 22.5,
+                "highCelsius": 27,
+                "lowCelsius": null,
+                "condition": "partly-cloudy"
+              }
+            ]
+          },
+          {
+            "id": "c1a7e0d2-4b38-4d6f-9f15-8e2b7a6c5d40",
+            "kind": "feed",
+            "feed": "headlines",
+            "source": "synthetic-headlines",
+            "attribution": "Dados sintéticos",
+            "observedAt": "2027-04-01T11:50:00Z",
+            "fetchedAt": "2027-04-01T11:59:00Z",
+            "delayMinutes": 0,
+            "expiry": "2027-04-01T13:50:00Z",
+            "values": [
+              {
+                "text": "Manchete sintética para testes",
+                "language": "pt-BR",
+                "publishedAt": "2027-04-01T11:40:00Z"
+              }
+            ]
+          },
+          {
+            "id": "7d2e9b3a-1c54-4e8a-b6f0-3a9d8c7e1f52",
+            "kind": "feed",
+            "feed": "equities",
+            "source": "synthetic-equities",
+            "attribution": "Dados sintéticos",
+            "observedAt": "2027-04-01T11:43:00Z",
+            "fetchedAt": "2027-04-01T11:59:00Z",
+            "delayMinutes": 15,
+            "expiry": "2027-04-01T12:13:00Z",
+            "values": [
+              {
+                "symbol": "EXMP3",
+                "name": "Example Company",
+                "exchange": "Example Exchange",
+                "currency": "BRL",
+                "value": "12.34",
+                "changePercent": "-0.50"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "text at its limits",
+      "value": {
+        "mode": "normal",
+        "sequence": 2,
+        "now": "2027-04-01T12:00:10Z",
+        "locale": "pt-BR",
+        "timeZone": "America/Sao_Paulo",
+        "template": "portrait-v1",
+        "until": "2027-04-01T12:13:00Z",
+        "branding": {
+          "name": "Residencial Exemplo",
+          "logoDigest": "ba00bb08e0df8c1f325ecdb7fde344a9c642275fa30dd0ddbda754d9d242c1c2"
+        },
+        "notice": {
+          "title": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "body": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "media": {
+          "playId": "8e4b2d17-6c3a-4f95-b0d8-1a7c9e5f3b26",
+          "digest": "32e81230b7ce2e02115fb0bd34d987554d8ee6f449e363e231692519ab87397a",
+          "mimeType": "image/png",
+          "durationMs": 10000
+        },
+        "feeds": [
+          {
+            "id": "5b0c6f1c-9a43-4b7e-8a57-0d9a4d1f2c22",
+            "kind": "feed",
+            "feed": "weather",
+            "source": "synthetic-weather",
+            "attribution": "Dados sintéticos",
+            "observedAt": "2027-04-01T11:45:00Z",
+            "fetchedAt": "2027-04-01T11:59:00Z",
+            "delayMinutes": 0,
+            "expiry": "2027-04-01T13:45:00Z",
+            "values": [
+              {
+                "location": "São Paulo",
+                "temperatureCelsius": 22.5,
+                "highCelsius": 27,
+                "lowCelsius": null,
+                "condition": "partly-cloudy"
+              }
+            ]
+          },
+          {
+            "id": "c1a7e0d2-4b38-4d6f-9f15-8e2b7a6c5d40",
+            "kind": "feed",
+            "feed": "headlines",
+            "source": "synthetic-headlines",
+            "attribution": "Dados sintéticos",
+            "observedAt": "2027-04-01T11:50:00Z",
+            "fetchedAt": "2027-04-01T11:59:00Z",
+            "delayMinutes": 0,
+            "expiry": "2027-04-01T13:50:00Z",
+            "values": [
+              {
+                "text": "Manchete sintética para testes",
+                "language": "pt-BR",
+                "publishedAt": "2027-04-01T11:40:00Z"
+              }
+            ]
+          },
+          {
+            "id": "7d2e9b3a-1c54-4e8a-b6f0-3a9d8c7e1f52",
+            "kind": "feed",
+            "feed": "equities",
+            "source": "synthetic-equities",
+            "attribution": "Dados sintéticos",
+            "observedAt": "2027-04-01T11:43:00Z",
+            "fetchedAt": "2027-04-01T11:59:00Z",
+            "delayMinutes": 15,
+            "expiry": "2027-04-01T12:13:00Z",
+            "values": [
+              {
+                "symbol": "EXMP3",
+                "name": "Example Company",
+                "exchange": "Example Exchange",
+                "currency": "BRL",
+                "value": "12.34",
+                "changePercent": "-0.50"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "progress": [
+    {
+      "name": "media",
+      "value": {
+        "sequence": 2,
+        "playId": "8e4b2d17-6c3a-4f95-b0d8-1a7c9e5f3b26",
+        "playedMs": 5000
+      }
+    },
+    {
+      "name": "slate from the agent",
+      "value": {
+        "sequence": 1,
+        "playId": null,
+        "playedMs": 0
+      }
+    },
+    {
+      "name": "slate of the renderer",
+      "value": {
+        "sequence": null,
+        "playId": null,
+        "playedMs": 0
+      }
+    },
+    {
+      "name": "the end of a clip of 30 seconds",
+      "value": {
+        "sequence": 2,
+        "playId": "8e4b2d17-6c3a-4f95-b0d8-1a7c9e5f3b26",
+        "playedMs": 30000
+      }
+    }
+  ],
+  "outcomes": [
+    {
+      "name": "completed",
+      "value": {
+        "playId": "8e4b2d17-6c3a-4f95-b0d8-1a7c9e5f3b26",
+        "outcome": "completed",
+        "playedMs": 10000
+      }
+    },
+    {
+      "name": "interrupted",
+      "value": {
+        "playId": "8e4b2d17-6c3a-4f95-b0d8-1a7c9e5f3b26",
+        "outcome": "interrupted",
+        "playedMs": 4000
+      }
+    },
+    {
+      "name": "failed",
+      "value": {
+        "playId": "8e4b2d17-6c3a-4f95-b0d8-1a7c9e5f3b26",
+        "outcome": "failed",
+        "playedMs": 0
+      }
+    },
+    {
+      "name": "a clip of 30 seconds",
+      "value": {
+        "playId": "8e4b2d17-6c3a-4f95-b0d8-1a7c9e5f3b26",
+        "outcome": "completed",
+        "playedMs": 30000
+      }
+    }
+  ]
+}

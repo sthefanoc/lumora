@@ -1,0 +1,157 @@
+{
+  "schema": 1,
+  "bindingId": "ba1f68be-516c-4b9f-9de5-e6e52cc646e2",
+  "generation": 2,
+  "issuedAt": "2027-04-01T12:00:00Z",
+  "validUntil": "2027-04-05T12:00:00Z",
+  "timeZone": "America/Sao_Paulo",
+  "locale": "en",
+  "template": "portrait-v1",
+  "hours": [
+    {
+      "day": 1,
+      "open": "06:00",
+      "close": "23:00"
+    },
+    {
+      "day": 2,
+      "open": "06:00",
+      "close": "23:00"
+    },
+    {
+      "day": 3,
+      "open": "06:00",
+      "close": "23:00"
+    },
+    {
+      "day": 4,
+      "open": "06:00",
+      "close": "23:00"
+    },
+    {
+      "day": 5,
+      "open": "06:00",
+      "close": "23:00"
+    },
+    {
+      "day": 6,
+      "open": "08:00",
+      "close": "02:00"
+    },
+    {
+      "day": 7,
+      "open": "08:00",
+      "close": "22:00"
+    }
+  ],
+  "branding": {
+    "name": "Example Residence",
+    "logoDigest": "ba00bb08e0df8c1f325ecdb7fde344a9c642275fa30dd0ddbda754d9d242c1c2"
+  },
+  "assets": [
+    {
+      "digest": "32e81230b7ce2e02115fb0bd34d987554d8ee6f449e363e231692519ab87397a",
+      "byteLength": 4000,
+      "mimeType": "image/png"
+    },
+    {
+      "digest": "ba00bb08e0df8c1f325ecdb7fde344a9c642275fa30dd0ddbda754d9d242c1c2",
+      "byteLength": 477,
+      "mimeType": "image/png"
+    }
+  ],
+  "items": [
+    {
+      "id": "f78787e1-b5cd-4a91-b64e-ecdd02081261",
+      "revisionId": "5b0f3c52-8f0e-4f0b-9a0d-6a1c2f0f7e21",
+      "kind": "notice",
+      "publishedAt": "2027-04-01T11:59:30Z",
+      "start": "2027-04-01T12:00:00Z",
+      "end": "2027-04-04T16:00:00Z",
+      "priority": "normal",
+      "title": "Water service",
+      "body": "Maintenance is scheduled for noon."
+    },
+    {
+      "id": "0d4f7a86-3b1c-4f7d-a2c5-9b6e8d3f1a04",
+      "revisionId": "e2a6b9c0-5d17-4c38-8f42-1b7d0c9e6a55",
+      "kind": "notice",
+      "publishedAt": "2027-04-01T11:59:40Z",
+      "start": "2027-04-02T15:00:00Z",
+      "end": "2027-04-02T15:01:00Z",
+      "priority": "priority",
+      "title": "Elevator inspection",
+      "body": "Please use the stairs until the inspection ends."
+    },
+    {
+      "id": "a3c1d7b4-2e61-4c0e-8d53-7be0c6f1d902",
+      "revisionId": "c94e8a1f-70d2-4b7b-b1c6-1f5a9e3d2468",
+      "kind": "media",
+      "publishedAt": "2027-03-30T09:00:00Z",
+      "start": "2027-04-01T00:00:00Z",
+      "end": "2027-05-01T00:00:00Z",
+      "digest": "32e81230b7ce2e02115fb0bd34d987554d8ee6f449e363e231692519ab87397a",
+      "position": 0,
+      "durationMs": 10000
+    },
+    {
+      "id": "5b0c6f1c-9a43-4b7e-8a57-0d9a4d1f2c22",
+      "kind": "feed",
+      "feed": "weather",
+      "source": "synthetic-weather",
+      "attribution": "Synthetic data",
+      "observedAt": "2027-04-01T11:45:00Z",
+      "fetchedAt": "2027-04-01T11:59:00Z",
+      "delayMinutes": 0,
+      "expiry": "2027-04-01T13:45:00Z",
+      "values": [
+        {
+          "location": "São Paulo",
+          "temperatureCelsius": 22.5,
+          "highCelsius": 27,
+          "lowCelsius": null,
+          "condition": "partly-cloudy"
+        }
+      ]
+    },
+    {
+      "id": "c1a7e0d2-4b38-4d6f-9f15-8e2b7a6c5d40",
+      "kind": "feed",
+      "feed": "headlines",
+      "source": "synthetic-headlines",
+      "attribution": "Synthetic data",
+      "observedAt": "2027-04-01T11:50:00Z",
+      "fetchedAt": "2027-04-01T11:59:00Z",
+      "delayMinutes": 0,
+      "expiry": "2027-04-01T13:50:00Z",
+      "values": [
+        {
+          "text": "Synthetic headline for tests",
+          "language": "en",
+          "publishedAt": "2027-04-01T11:40:00Z"
+        }
+      ]
+    },
+    {
+      "id": "7d2e9b3a-1c54-4e8a-b6f0-3a9d8c7e1f52",
+      "kind": "feed",
+      "feed": "equities",
+      "source": "synthetic-equities",
+      "attribution": "Synthetic data",
+      "observedAt": "2027-04-01T11:43:00Z",
+      "fetchedAt": "2027-04-01T11:59:00Z",
+      "delayMinutes": 15,
+      "expiry": "2027-04-01T12:13:00Z",
+      "values": [
+        {
+          "symbol": "EXMP3",
+          "name": "Example Company",
+          "exchange": "Example Exchange",
+          "currency": "BRL",
+          "value": "12.34",
+          "changePercent": "-0.50"
+        }
+      ]
+    }
+  ]
+}

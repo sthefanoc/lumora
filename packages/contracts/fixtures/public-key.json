@@ -1,0 +1,6 @@
+{
+  "crv": "Ed25519",
+  "x": "UViq8jtH6vQEg83hZFg6xncXdDlih3WZl-u-inDmtBY",
+  "kty": "OKP",
+  "kid": "fixture"
+}
