@@ -202,6 +202,75 @@ export const longDisconnection = (options: ScheduleOptions): Schedule =>
 export const expiry = (options: ScheduleOptions, endMs: number): Schedule =>
   schedule(options, [notice(options, 1, 0, endMs)], []);
 
+/** Values of one quote feed at most, and the feeds that have quotes. */
+const QUOTES = 6;
+/** The longest time that a quote stays visible with this delay. */
+export const QUOTES_MS = 30 * MINUTE;
+const QUOTE_DELAY_MINUTES = 15;
+
+/**
+ * The most quotes that one feed of each kind can hold, 18 in total, beside a
+ * notice and a still. All values are invented.
+ */
+export function manyQuotes(options: ScheduleOptions): Schedule {
+  const { startMs } = options;
+  const common = (position: number) => ({
+    id: id('e', position),
+    kind: 'feed' as const,
+    source: 'synthetic',
+    attribution: 'Synthetic data for a lab measurement',
+    observedAt: iso(startMs),
+    fetchedAt: iso(startMs),
+    delayMinutes: QUOTE_DELAY_MINUTES,
+    expiry: iso(startMs + QUOTES_MS),
+  });
+  const quote = (index: number) => ({
+    value: `${1234 + index}.56`,
+    changePercent: `${index % 2 === 0 ? '' : '-'}1.${index + 1}5`,
+  });
+  const company = (index: number) => ({
+    symbol: `TEST${index + 1}`,
+    name: `Synthetic Company ${index + 1}`,
+    exchange: 'Example Exchange',
+  });
+  const indexes = Array.from({ length: QUOTES }, (_, index) => index);
+  const currencies = ['USD', 'EUR', 'GBP', 'JPY', 'CHF', 'ARS'];
+  return schedule(
+    options,
+    [
+      notice(options, 1, 0, LEASE_MS),
+      mediaItem(options, still, 0),
+      {
+        ...common(1),
+        feed: 'fx',
+        values: indexes.map((index) => ({
+          base: currencies[index]!,
+          quote: 'BRL',
+          ...quote(index),
+        })),
+      },
+      {
+        ...common(2),
+        feed: 'equities',
+        values: indexes.map((index) => ({
+          ...company(index),
+          currency: 'BRL',
+          ...quote(index),
+        })),
+      },
+      {
+        ...common(3),
+        feed: 'indices',
+        values: indexes.map((index) => ({
+          ...company(index),
+          ...quote(index),
+        })),
+      },
+    ],
+    [still],
+  );
+}
+
 /** T03: replaces the notice and needs new files. */
 export const replacement = (
   options: ScheduleOptions,

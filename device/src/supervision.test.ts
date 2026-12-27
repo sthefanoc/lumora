@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { AgentStatus } from './status.ts';
-import { Supervision, type Alert } from './supervision.ts';
+import { Supervision, type Alert, type Effects } from './supervision.ts';
 
 const SECOND = 1_000;
 const MINUTE = 60 * SECOND;
@@ -21,15 +21,17 @@ beforeEach(() => {
   agent = { pid: 1, progressAtMs: null, disconnectedAtMs: null };
   draws = true;
   exited = false;
-  supervision = new Supervision(now, {
-    start: () => {
-      exited = false;
-      effects.push('start');
-    },
-    stop: () => effects.push('stop'),
-    alert: (alert) => alerts.push(alert),
-    log: () => {},
-  });
+  supervision = new Supervision(now, handlers());
+});
+
+const handlers = (): Effects => ({
+  start: () => {
+    exited = false;
+    effects.push('start');
+  },
+  stop: () => effects.push('stop'),
+  alert: (alert) => alerts.push(alert),
+  log: () => {},
 });
 
 function run(ms: number) {
@@ -52,6 +54,23 @@ describe('Supervision', () => {
     run(60 * MINUTE);
     expect(effects).toEqual(['start']);
     expect(alerts).toEqual([]);
+  });
+
+  it('clears an alert from before a restart after five healthy minutes', () => {
+    supervision = new Supervision(now, handlers(), true);
+    run(5 * MINUTE - SECOND);
+    expect(alerts).toEqual([]);
+    run(2 * SECOND);
+    expect(alerts).toEqual([null]);
+    run(20 * MINUTE);
+    expect(alerts).toEqual([null]);
+  });
+
+  it('replaces an alert from before a restart once by a new one', () => {
+    supervision = new Supervision(now, handlers(), true);
+    agent = null;
+    run(5 * MINUTE);
+    expect(alerts).toEqual([{ code: 'agent-unavailable', failures: [] }]);
   });
 
   it('alerts once when the agent does not come', () => {

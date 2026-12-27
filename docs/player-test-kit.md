@@ -43,10 +43,11 @@ Use the [lab inventory](field/lab-inventory.md) and a device set up as in the [o
    pnpm --filter @lumora/player-tests kit t01 --key ~/lumora-lab/lab-private.pem --locale pt-BR --out ~/lumora-lab/t01-pt-BR
    ```
 
-   The command prints the end of the lease, or of the notice for `expiry`. The cases are `t01`, `t02`, `t03`, `expiry` and `decode`.
+   The command prints the end of the lease, or of the notice for `expiry`. The cases are `t01`, `t02`, `t03`, `expiry`, `decode` and `quotes`.
 
 4. Copy the directory to the device with `scp`, into `/home/<user>/kit`, and make it readable: `chmod -R a+rX /home/<user>`.
-5. Start a [result sheet](#result-sheet).
+5. Prepare the [serial console](player-operations.md#log-in-without-a-network). The runs without a network need it for every command.
+6. Start a [result sheet](#result-sheet).
 
 ### Check the hardware (E-M1-01)
 
@@ -59,6 +60,9 @@ Use the [lab inventory](field/lab-inventory.md) and a device set up as in the [o
 | Watchdog | `sudo sh -c 'sync; echo c > /proc/sysrq-trigger'` stops the kernel | The device restarts by itself and shows content. Record the seconds. |
 | Decoding | Import `decode` with a synthetic 1080 × 1920 clip at 30 frames per second (command below). While it plays run `vcgencmd measure_clock h264`. | The clock is above 0, so the video hardware works. The clip looks smooth in a recording at 60 frames per second or more. |
 | Heat | Let `decode` play for 60 minutes in the closed enclosure and record the values each minute (command below) | `throttled=0x0` in every line. Record the highest temperature and the room temperature. |
+| CPU with the most quotes | Import `t01`, wait two minutes and run `sudo lumora-measure-cpu`, which takes five minutes. Then make and import `quotes`, wait two minutes and run it again. | All 18 quotes appear in turn, and the report contains no `no-progress`. Record both results. No limit exists yet: the figures decide whether the pages must be calculated less often. |
+
+`quotes` has six exchange rates, six shares and six indices with invented values, the most that one feed of each kind can hold. They disappear 30 minutes after the schedule was made, so make it directly before the import. `lumora-measure-cpu` prints the use of the kiosk and of the agent in percent of one core. The Raspberry Pi 4 has four.
 
 ```sh
 # On the computer
@@ -74,11 +78,12 @@ for i in $(seq 60); do date -u +%T; vcgencmd measure_temp; vcgencmd get_throttle
 ### T01: cold boots (E-M1-02)
 
 1. Import `t01`. Disconnect the network cable and disable Wi-Fi.
-2. Ten times: switch the outlet off for 30 seconds, switch it on and start a stopwatch. Record the seconds until the notice is on screen. The pass limit is 60 seconds. After each start run `sudo lumora-report` and record any `no-progress`, which means that [Chromium had to be started again](player-operations.md#evidence-so-far).
+2. Ten times: switch the outlet off for 30 seconds, switch it on and start a stopwatch. Record the seconds until the notice is on screen. The pass limit is 60 seconds. After each start run `sudo lumora-report` on the serial console and count the lines with `no-progress`. **One such line fails the run, even below 60 seconds**, because it means that [Chromium had to be started again](player-operations.md#evidence-so-far).
 3. Switch off and remove the RTC battery for ten minutes. Leave the RTC connected.
-4. Ten times: switch on and watch for three minutes. Only the neutral slate may appear. The report shows a failed read of the RTC and no synchronization.
+4. Ten times: switch on and watch for three minutes. Only the neutral slate may appear, and no white page. The report shows a failed read of the RTC and no synchronization.
 5. Once more with the RTC module removed. The same must happen.
-6. Put battery and module back and connect the network until the content returns.
+6. Count the lines with `no-progress` in these starts too. One fails the run.
+7. Put battery and module back and connect the network until the content returns.
 
 ### T02: 72 hours (E-M1-03)
 
@@ -101,10 +106,11 @@ for i in $(seq 60); do date -u +%T; vcgencmd measure_temp; vcgencmd get_throttle
 4. Switch the outlet off and on at least three times, on different days. Content must return each time without a network.
 5. After 72 hours record a photograph that shows the notice, then `sudo lumora-report`. Its health section must show no faults.
 6. Measure the offset at the end. Connect the network and run `timedatectl timesync-status` as soon as `Packet count` is 1. `Offset` is the offset before the correction. Disconnect the network again.
-7. Advance the clock to five minutes before the end of the lease. This is the only change of the clock that the case allows.
+7. Advance the clock to five minutes before the end of the lease. This is the only change of the clock that the case allows. The date is an example: write the printed end minus five minutes. `End` is in UTC, and `TZ=UTC` makes `hwclock` read it as UTC. The second command must print this time with `+00:00`.
 
    ```sh
-   sudo hwclock --set --utc --noadjfile --date '<end of the lease minus 5 minutes, in UTC>'
+   sudo env TZ=UTC hwclock --set --utc --noadjfile --date '2027-05-05 13:25:30'
+   sudo env TZ=UTC hwclock --show --utc
    sudo reboot
    ```
 
@@ -165,8 +171,12 @@ Copy this for each device and language. Keep serial numbers and names in control
 | Watchdog restart | 1 | Restarts by itself | … s | |
 | Video hardware clock | 1 | Above 0 | | |
 | Highest temperature and room temperature, 60 min | 1 | `throttled=0x0` | … °C, … °C | |
-| T01 with a valid clock | 10 | At most 60 s each | … s to … s | |
+| CPU of the kiosk and agent, `t01` | 1 | Recorded | … %, … % | |
+| CPU of the kiosk and agent, `quotes` | 1 | Recorded, no `no-progress` | … %, … % | |
+| T01 with a valid clock, seconds of each start | 10 | At most 60 s each | …, …, …, …, …, …, …, …, …, … | |
+| T01 with a valid clock, `no-progress` lines | 10 | 0 | … | |
 | T01 with untrusted time | 10 + 1 | Slate only | | |
+| T01 with untrusted time, `no-progress` lines | 10 + 1 | 0 | … | |
 | T02 offset at the start | 1 | At most 1 s | … s | |
 | T02 offset after 72 h | 1 | At most 30 s | … s | |
 | T02 priorities and clip | 1 | Times in the table | | |

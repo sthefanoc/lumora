@@ -13,5 +13,5 @@ if [ ! -e "$rtc" ]; then
 fi
 [ -e /run/systemd/timesync/synchronized ] && exit 0
 # Fails after a loss of the battery. The agent then does not trust the time.
-/usr/sbin/hwclock --hctosys --utc --noadjfile || echo 'invalid hardware clock' >&2
+TZ=UTC /usr/sbin/hwclock --hctosys --utc --noadjfile || echo 'invalid hardware clock' >&2
 exit 0

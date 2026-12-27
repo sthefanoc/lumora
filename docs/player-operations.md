@@ -15,6 +15,8 @@ pnpm --filter @lumora/device build:image --keys /path/to/keys.json --output /pat
 - **Inputs** — `device/image/manifest.json` pins the URL, version and SHA-256 of Raspberry Pi OS, Node.js, Chromium and the fonts. The build stops at a wrong checksum. Raspberry Pi OS no longer contains Chromium, so its packages are separate inputs. The archive of Raspberry Pi removes old packages after some months. Keep the cache directory (`--cache`, by default `device/dist/cache`) with every release.
 - **Output** — `lumora-player-<commit>.img` and a JSON file with its SHA-256, all versions, the pinned keys and the versions of the build tools. The same commit, keys and tools give the same bytes. The build time is the time of the commit. A build from changed files has `-dirty` in its name and must not leave the lab.
 
+The build also stops if a program is missing that this guide, the [test kit](player-test-kit.md), our scripts or our services call, or a package that an added package depends on. It reads the commands from these files, so write device commands in the guides as shell blocks or with `sudo`.
+
 The build stops if the image has a machine ID, an SSH host key, a password, an authorized key, a saved network or the configuration or data of a player.
 
 To update an input, change its version, URL and checksum together, compare the checksum with the one that the publisher signs, build twice and repeat the hardware checks.
@@ -26,6 +28,8 @@ To update an input, change its version, URL and checksum together, compare the c
 | Accounts | `lumora-agent` runs the agent and `lumora-kiosk` the screen. Neither has a password, a shell or `sudo`. The setup wizard and its account rights are removed. |
 | Screen | The kiosk session starts by itself on the first terminal, without a desktop. HDMI 0 stays active at 1920 × 1080 when the monitor is off or starts later. The kernel never blanks it, and no program that could is started. |
 | Clock | An overlay loads the DS3231 clock. The system clock is set from it before the agent starts, unless the network has already set the time. `systemd-timesyncd` is the only time service, because the agent reads [its evidence](player-agent.md#time). |
+| Time zone | UTC for operators and logs. The schedule brings the zone of the venue. |
+| Serial console | A login on the serial pins, for work [without a network](#log-in-without-a-network) |
 | Logs | The journal is on disk, at most 200 MB and 30 days |
 | Watchdog | The hardware watchdog restarts a device whose kernel or systemd hangs for 30 seconds |
 | Fonts | Noto Sans for most scripts, for Chinese, Japanese and Korean, and for emoji. The template brings its own font for the four languages. |
@@ -43,7 +47,7 @@ To update an input, change its version, URL and checksum together, compare the c
 
    `rotation` is 90 or 270, depending on the side to which the monitor is turned. It is the only choice about the screen. An invalid file changes nothing and is logged as `not-provisioned`.
 
-4. For access, add the files `ssh` (empty) and `userconf.txt` (`name:password-hash` from `openssl passwd -6`) to the boot partition, as Raspberry Pi documents. Without them nobody can log in. Do this in the lab only: a venue network must not reach the device.
+4. For access, add the files `ssh` (empty) and `userconf.txt` (`name:password-hash` from `openssl passwd -6`) to the boot partition, as Raspberry Pi documents. Without them nobody can log in, because the image has no default password. Choose a new password for each device. Do this in the lab only: a venue network must not reach the device.
 5. Start the device with a network that offers time. The neutral slate appears in four languages. Wait 15 minutes, so that the kernel copies the network time to the RTC. Then run `sudo lumora-health`. It must print `no faults`.
 6. Copy a schedule to the device and activate it. This first import provisions the player:
 
@@ -57,7 +61,17 @@ To update an input, change its version, URL and checksum together, compare the c
 
 A wired network needs no setup. For Wi-Fi use `sudo nmcli device wifi connect <name> --ask`.
 
-To give a device a new binding, or after lab schedules, stop `lumora-agent`, delete the content of `/var/lib/lumora` and start again at step 3. Lab schedules have very high generations, so the player would refuse real ones.
+To give a device a new binding, or after lab schedules, stop `lumora-agent`, delete the content of `/var/lib/lumora` and start again at step 3. **This also deletes playback records that were not sent, and nothing can restore them.** Until the player sends records, which is task M2-05, that means all of them. For a device from a venue, first copy the directory to controlled storage. Lab schedules have very high generations, so the player would refuse real ones.
+
+## Log in without a network
+
+T01 to T03 need a disconnected player, so SSH does not work. Use the serial console:
+
+1. The account from `userconf.txt` must exist. Create it before the run, because it is made at a start.
+2. Connect a USB serial adapter **with 3.3 V levels**, while the power is off: its ground to pin 6, its receiver to pin 8 and its transmitter to pin 10. Do not connect its power pin. The RTC uses pins 1 to 9 on the other row, so both fit.
+3. On the laptop open the port with 115200 baud, for example `screen /dev/ttyUSB0 115200`. Press Enter and log in.
+
+The console carries no network and does not touch the screen. A keyboard at the player is no replacement: switching to another terminal hides the kiosk, Chromium then draws nothing, and the supervisor restarts it after 30 seconds. Do not use it during a run. The serial login has not been tried on a Raspberry Pi yet.
 
 ## What the services do
 
@@ -81,7 +95,7 @@ The supervisor acts on these failures:
 
 The third failure in five minutes enters the **fallback**. The supervisor ends Chromium, shows the slate and records the alert `renderer-fallback`. After ten minutes it tries once more. Another failure within five minutes returns to the fallback at once. No rule restarts the device, so there is no reboot loop. If no agent runs for 60 seconds, the alert is `agent-unavailable`.
 
-An alert is in `/var/lib/lumora-kiosk/alert.json` and in the journal. It disappears after five minutes without a failure. Nothing sends it yet: the heartbeat of task M2-05 and the alerts of M2-07 will.
+An alert is in `/var/lib/lumora-kiosk/alert.json` and in the journal. It disappears after five minutes without a failure, also when it is from before a restart of the device. Nothing sends it yet: the heartbeat of task M2-05 and the alerts of M2-07 will.
 
 A crashed page can show an error of Chromium for up to two seconds before the slate replaces it. Chromium has no setting that prevents this.
 
@@ -133,4 +147,4 @@ None of this is hardware evidence. The [test kit](player-test-kit.md) lists what
 | Supervisor | In the emulation a killed page was detected and Chromium was restarted, and repeated failures led to the slate and the alert. The emulation is too slow for the times to mean anything. The [simulation](player-test-kit.md#simulation-on-linux) measures them on Linux. |
 | Checked only as files | `config.txt`, the HDMI mode, the RTC overlay and the hardware watchdog, which the emulation cannot run |
 
-**First start of Chromium** — In three cold starts under emulation Chromium showed a white page and never opened the agent. In each the log says that its network service had been terminated during the start. Of five later starts, with the files in memory, three opened the agent and two were ended by the limit of 30 seconds before they did. The cause is probably the time limit of Chromium for a very slow start, but this is not proven. In normal operation the supervisor restarts Chromium after 30 seconds without a frame. T01 on the Raspberry Pi must show that a cold start needs no restart: `lumora-report` must contain no `no-progress`.
+**First start of Chromium** — In three cold starts under emulation Chromium showed a white page and never opened the agent. In each the log says that its network service had been terminated during the start. Of five later starts, with the files in memory, three opened the agent and two were ended by the limit of 30 seconds before they did. The cause is probably the time limit of Chromium for a very slow start, but this is not proven. A reviewer got the same result on Linux by ending the network service during the first start. It is an open item of [E-M1-02](external-evidence.md#white-page-at-a-cold-start). In normal operation the supervisor restarts Chromium after 30 seconds without a frame. T01 on the Raspberry Pi must show that a cold start needs no restart: `lumora-report` must contain no `no-progress`.

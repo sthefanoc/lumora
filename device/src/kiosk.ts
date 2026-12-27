@@ -1,5 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -10,7 +11,7 @@ import {
 import { dirname, join } from 'node:path';
 import { messageOf, type Log } from '@lumora/agent/src/log.ts';
 import { monotonicMs, readStatus } from './status.ts';
-import { Supervision } from './supervision.ts';
+import { Supervision, type Effects } from './supervision.ts';
 
 const STEP_MS = 250;
 
@@ -74,7 +75,7 @@ export function runKiosk(options: KioskOptions): () => void {
     });
   };
 
-  const supervision = new Supervision(monotonicMs(), {
+  const effects: Effects = {
     start,
     stop,
     log,
@@ -95,7 +96,13 @@ export function runKiosk(options: KioskOptions): () => void {
         log('alert-failed', { message: messageOf(error) });
       }
     },
-  });
+  };
+  // A power cut or a restart can leave an alert that no longer applies.
+  const supervision = new Supervision(
+    monotonicMs(),
+    effects,
+    existsSync(alertFile),
+  );
   const step = () => {
     supervision.step(monotonicMs(), readStatus(statusFile), hasExited);
   };

@@ -8,6 +8,7 @@ import {
   accounts,
   addAccounts,
   enabledUnits,
+  firmwareSettings,
   kernelCommandLine,
   maskedUnits,
 } from './settings.ts';
@@ -134,6 +135,13 @@ describe('settings', () => {
     expect(new Set(maskedUnits).size).toBe(maskedUnits.length);
     expect(maskedUnits).not.toContain('systemd-timesyncd.service');
     for (const name of maskedUnits) expect(name).not.toMatch(/^lumora-/);
+  });
+
+  it('keeps the serial console for a login without a network', () => {
+    expect(firmwareSettings).toContain('dtoverlay=disable-bt\n');
+    expect(
+      kernelCommandLine('console=serial0,115200 console=tty1 quiet\n'),
+    ).toContain('console=serial0,115200');
   });
 
   it('changes the kernel command line', () => {
