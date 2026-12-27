@@ -258,10 +258,7 @@ describe('campaigns', () => {
       }),
     ).toMatchObject(invalid('approvedBy', 'unknown_field'));
     const approved = await administrator.decide(campaign);
-    const { memberships: _, ...me } = await a.administrator.expect(
-      'GET',
-      '/me',
-    );
+    const me = await a.administrator.expect('GET', '/me');
     expect(approved).toMatchObject({
       status: 200,
       body: {

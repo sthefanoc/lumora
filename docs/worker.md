@@ -108,7 +108,7 @@ The compiler in `apps/worker/src/compiler` turns the current publications of a s
 
 - A change is compiled within about a second. Without a change, a job renews the lease of 96 hours every 12 hours.
 - Signing happens inside the transaction, which has five seconds. A key service must answer well within that time. A revocation of the device waits for it.
-- Watch the log for `job_given_up` with the kind `screen.compile`. The screen then keeps its last manifest, and goes dark when that lease ends.
+- Watch the log for `job_given_up` with the kind `screen.compile`. The screen then keeps its last manifest, and shows the neutral slate when that lease ends.
 
 The [manifest keys](decisions/0012-manifest-format-and-signing-keys.md#keys) of an environment belong in its managed secret storage. Create one with `openssl genpkey -algorithm ed25519 -out manifest.pem` and give the worker the path of the file. Only the user of the worker may read it. To rotate, change both variables and restart the worker. `pnpm dev:up` creates a key for development.
 
