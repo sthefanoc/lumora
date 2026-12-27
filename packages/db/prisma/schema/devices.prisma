@@ -1,0 +1,183 @@
+/// The open pairing code of a screen. A new code replaces it and a claim
+/// deletes it. The runtime role can write but not read the hash.
+model Pairing {
+  organizationId String   @map("organization_id") @db.Uuid
+  venueId        String   @map("venue_id") @db.Uuid
+  screenId       String   @map("screen_id") @db.Uuid
+  codeHash       Bytes    @unique @map("code_hash")
+  createdAt      DateTime @default(dbgenerated("statement_timestamp()")) @map("created_at") @db.Timestamptz(3)
+  expiresAt      DateTime @default(dbgenerated("(statement_timestamp() + '00:10:00'::interval)")) @map("expires_at") @db.Timestamptz(3)
+
+  screen Screen @relation(fields: [organizationId, venueId, screenId], references: [organizationId, venueId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([organizationId, screenId])
+  @@unique([organizationId, venueId, screenId])
+  @@map("pairings")
+}
+
+/// Connects one device key to one screen. A key is never used twice, so a new
+/// pairing always needs a new key. The migration limits each screen to one
+/// current binding.
+model Binding {
+  organizationId   String    @map("organization_id") @db.Uuid
+  venueId          String    @map("venue_id") @db.Uuid
+  screenId         String    @map("screen_id") @db.Uuid
+  id               String    @unique @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  /// Raw Ed25519 public key.
+  publicKey        Bytes     @unique @map("public_key")
+  /// `pending`, `current` or `revoked`.
+  status           String    @default("pending")
+  createdAt        DateTime  @default(dbgenerated("statement_timestamp()")) @map("created_at") @db.Timestamptz(3)
+  /// End of the time to confirm it.
+  expiresAt        DateTime  @default(dbgenerated("(statement_timestamp() + '01:00:00'::interval)")) @map("expires_at") @db.Timestamptz(3)
+  confirmedAt      DateTime? @map("confirmed_at") @db.Timestamptz(3)
+  revokedAt        DateTime? @map("revoked_at") @db.Timestamptz(3)
+  revocationReason String?   @map("revocation_reason")
+  /// Start of the latest acknowledged play.
+  lastEventAt      DateTime? @map("last_event_at") @db.Timestamptz(3)
+
+  screen         Screen            @relation(fields: [organizationId, venueId, screenId], references: [organizationId, venueId, id], onDelete: Restrict, onUpdate: Restrict)
+  challenges     DeviceChallenge[]
+  tokens         DeviceToken[]
+  manifests      Manifest[]
+  heartbeats     Heartbeat[]
+  playbackEvents PlaybackEvent[]
+  manifestAssets ManifestAsset[]
+
+  @@id([organizationId, id])
+  @@unique([organizationId, venueId, screenId, id])
+  @@map("bindings")
+}
+
+/// Only the restricted functions reach challenges and tokens.
+model DeviceChallenge {
+  nonceHash      Bytes    @id @map("nonce_hash")
+  organizationId String   @map("organization_id") @db.Uuid
+  bindingId      String   @map("binding_id") @db.Uuid
+  expiresAt      DateTime @map("expires_at") @db.Timestamptz(3)
+
+  binding Binding @relation(fields: [organizationId, bindingId], references: [organizationId, id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@index([organizationId, bindingId])
+  @@map("device_challenges")
+}
+
+model DeviceToken {
+  tokenHash      Bytes    @id @map("token_hash")
+  organizationId String   @map("organization_id") @db.Uuid
+  bindingId      String   @map("binding_id") @db.Uuid
+  createdAt      DateTime @default(dbgenerated("statement_timestamp()")) @map("created_at") @db.Timestamptz(3)
+  expiresAt      DateTime @default(dbgenerated("(statement_timestamp() + '00:15:00'::interval)")) @map("expires_at") @db.Timestamptz(3)
+
+  binding Binding @relation(fields: [organizationId, bindingId], references: [organizationId, id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@index([organizationId, bindingId])
+  @@map("device_tokens")
+}
+
+/// One signed generation. Rows are never changed, except for the receipt.
+model Manifest {
+  organizationId String    @map("organization_id") @db.Uuid
+  venueId        String    @map("venue_id") @db.Uuid
+  screenId       String    @map("screen_id") @db.Uuid
+  bindingId      String    @map("binding_id") @db.Uuid
+  generation     BigInt
+  schema         Int
+  /// The compact JWS, exactly as the player receives it.
+  jws            String
+  /// SHA-256 of the payload bytes, as in the ETag.
+  payloadDigest  Bytes     @map("payload_digest")
+  issuedAt       DateTime  @map("issued_at") @db.Timestamptz(3)
+  validUntil     DateTime  @map("valid_until") @db.Timestamptz(3)
+  createdAt      DateTime  @default(dbgenerated("statement_timestamp()")) @map("created_at") @db.Timestamptz(3)
+  /// When the player activated it, from the first heartbeat that says so.
+  activatedAt    DateTime? @map("activated_at") @db.Timestamptz(3)
+
+  binding Binding @relation(fields: [organizationId, venueId, screenId, bindingId], references: [organizationId, venueId, screenId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  assets ManifestAsset[]
+
+  @@id([organizationId, screenId, generation])
+  @@index([organizationId, bindingId, generation])
+  @@map("manifests")
+}
+
+model Heartbeat {
+  organizationId            String    @map("organization_id") @db.Uuid
+  venueId                   String    @map("venue_id") @db.Uuid
+  screenId                  String    @map("screen_id") @db.Uuid
+  bindingId                 String    @map("binding_id") @db.Uuid
+  id                        String    @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  receivedAt                DateTime  @default(dbgenerated("statement_timestamp()")) @map("received_at") @db.Timestamptz(3)
+  activeGeneration          BigInt?   @map("active_generation")
+  activatedAt               DateTime? @map("activated_at") @db.Timestamptz(3)
+  stagedGeneration          BigInt?   @map("staged_generation")
+  highestAcceptedGeneration BigInt    @map("highest_accepted_generation")
+  /// Manifest schemas that the current and the retained agent build support.
+  supportedSchemas          Int[]     @map("supported_schemas")
+  queuedEvents              Int       @map("queued_events")
+  /// Events that the player had to drop, with the start of the first and last.
+  lostEvents                Int       @default(0) @map("lost_events")
+  lostFrom                  DateTime? @map("lost_from") @db.Timestamptz(3)
+  lostTo                    DateTime? @map("lost_to") @db.Timestamptz(3)
+  /// Renderer progress, clock, disk, temperature, software and error codes.
+  diagnostics               Json
+
+  binding Binding @relation(fields: [organizationId, venueId, screenId, bindingId], references: [organizationId, venueId, screenId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([organizationId, id])
+  @@index([organizationId, bindingId, receivedAt])
+  @@map("heartbeats")
+}
+
+/// Renderer activity as the player reported it, one row for each play.
+model PlaybackEvent {
+  organizationId    String    @map("organization_id") @db.Uuid
+  venueId           String    @map("venue_id") @db.Uuid
+  screenId          String    @map("screen_id") @db.Uuid
+  bindingId         String    @map("binding_id") @db.Uuid
+  id                String    @db.Uuid
+  revisionId        String    @map("revision_id") @db.Uuid
+  /// Within the time in which the device could have played.
+  startedAt         DateTime  @map("started_at") @db.Timestamptz(3)
+  /// What the device sent, only when that could not be true. The start above is
+  /// then the nearest possible time, and the play must not be charged.
+  reportedStartedAt DateTime? @map("reported_started_at") @db.Timestamptz(3)
+  playedMs          Int       @map("played_ms")
+  outcome           String
+  /// Whether a manifest of this device held the revision at that time. A trigger
+  /// sets it. Null for events from before it existed. Only true may be charged.
+  scheduled         Boolean?
+  receivedAt        DateTime  @default(dbgenerated("statement_timestamp()")) @map("received_at") @db.Timestamptz(3)
+
+  binding Binding @relation(fields: [organizationId, venueId, screenId, bindingId], references: [organizationId, venueId, screenId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([organizationId, bindingId, id])
+  @@index([organizationId, screenId, startedAt])
+  @@map("playback_events")
+}
+
+/// A period in which playback reporting of a screen is incomplete. Missing
+/// plays in it are never charged.
+model ReportingGap {
+  organizationId String   @map("organization_id") @db.Uuid
+  venueId        String   @map("venue_id") @db.Uuid
+  screenId       String   @map("screen_id") @db.Uuid
+  id             String   @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  /// Empty when the gap does not come from one device, as after a restore.
+  bindingId      String?  @map("binding_id") @db.Uuid
+  /// `binding_revoked`, `events_lost` or `restore`.
+  reason         String
+  startsAt       DateTime @map("starts_at") @db.Timestamptz(3)
+  endsAt         DateTime @map("ends_at") @db.Timestamptz(3)
+  /// Known number of lost events.
+  lostEvents     Int?     @map("lost_events")
+  createdAt      DateTime @default(dbgenerated("statement_timestamp()")) @map("created_at") @db.Timestamptz(3)
+
+  screen Screen @relation(fields: [organizationId, venueId, screenId], references: [organizationId, venueId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([organizationId, id])
+  @@unique([organizationId, bindingId, reason])
+  @@index([organizationId, screenId, startsAt])
+  @@map("reporting_gaps")
+}

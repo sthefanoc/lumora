@@ -12,4 +12,6 @@
 - Status is recorded per screen. `active` means the player reported activating a generation that contains the revision. It does not prove that anyone saw it. `expired` is derived from the end time, with last contact shown beside it.
 - A withdrawal is `pending` until the replacement generation is active on that screen.
 
+[Decision 0015](0015-publishing-and-compilation.md) covers revisions, repeated requests, compilation and the exact meaning of each status.
+
 **Additive API.** Groups, draft edits and binding confirmation now have routes in the [HTTP interface](../architecture.md#http-interface). A later task that needs another route adds it without breaking v1 clients.

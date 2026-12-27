@@ -8,10 +8,17 @@
     "node": "^22.18.0"
   },
   "scripts": {
-    "check": "pnpm run workspace:check && pnpm run format:check && pnpm run lint && pnpm run typecheck && pnpm run test && pnpm run test:browser && pnpm run docs:check",
+    "check": "pnpm run generate && pnpm run workspace:check && pnpm run format:check && pnpm run lint && pnpm run typecheck && pnpm run test && pnpm run test:browser && pnpm run docs:check",
+    "dev:api": "pnpm --filter @lumora/api build && node --env-file=deploy/dev/api.env apps/api/dist/main.js",
+    "dev:down": "docker compose --file deploy/dev/compose.yaml down",
+    "dev:reset": "docker compose --file deploy/dev/compose.yaml down --volumes",
+    "dev:up": "pnpm run generate && node deploy/dev/up.ts",
+    "dev:worker": "pnpm --filter @lumora/worker build && node --env-file=deploy/dev/worker.env apps/worker/dist/main.js",
+    "dev:verify": "node deploy/dev/verify.ts",
     "docs:check": "node tools/check-docs.ts",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
+    "generate": "pnpm --recursive --if-present run generate",
     "lint": "eslint --max-warnings 0 .",
     "test": "vitest run",
     "test:browser": "pnpm --recursive run test:browser",

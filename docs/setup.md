@@ -1,6 +1,6 @@
 # Installation and operations
 
-This is a provisioning plan for the future implementation. No executable setup scripts exist yet.
+This is a provisioning plan for the future implementation. The [development services](development.md#development-services) exist. Other setup scripts do not exist yet.
 
 ## Lab baseline
 
