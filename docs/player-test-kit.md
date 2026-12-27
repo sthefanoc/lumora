@@ -74,7 +74,7 @@ for i in $(seq 60); do date -u +%T; vcgencmd measure_temp; vcgencmd get_throttle
 ### T01: cold boots (E-M1-02)
 
 1. Import `t01`. Disconnect the network cable and disable Wi-Fi.
-2. Ten times: switch the outlet off for 30 seconds, switch it on and start a stopwatch. Record the seconds until the notice is on screen. The pass limit is 60 seconds.
+2. Ten times: switch the outlet off for 30 seconds, switch it on and start a stopwatch. Record the seconds until the notice is on screen. The pass limit is 60 seconds. After each start run `sudo lumora-report` and record any `no-progress`, which means that [Chromium had to be started again](player-operations.md#evidence-so-far).
 3. Switch off and remove the RTC battery for ten minutes. Leave the RTC connected.
 4. Ten times: switch on and watch for three minutes. Only the neutral slate may appear. The report shows a failed read of the RTC and no synchronization.
 5. Once more with the RTC module removed. The same must happen.

@@ -88,7 +88,8 @@ A crashed page can show an error of Chromium for up to two seconds before the sl
 ### Protection
 
 - Both services run without capabilities, cannot gain privileges, see a read-only system and can write only to their own directories.
-- The kiosk can connect to loopback addresses only. The agent has the same limit until task M2-05 adds network functions, which must change `IPAddressDeny` in its unit.
+- The kiosk can connect to loopback addresses only. Chromium still tries to reach servers of Google, and this limit stops it. The limit is on the slice of the user and not on the unit, because the login moves the processes to a session. When the compositor ends, the whole session ends with it.
+- The agent has the same limit until task M2-05 adds network functions, which must change `IPAddressDeny` in its unit.
 - A Chromium policy allows only the address of the agent and blocks developer tools, downloads, extensions and pop-ups. No keyboard shortcut of the compositor exists. Someone with a keyboard still reaches a login prompt on another terminal.
 - Anyone who can remove the storage card can read and change everything on it. The enclosure protects the device, not this image.
 
@@ -121,4 +122,15 @@ Run it at the installation, at each visit and after each unexplained restart. Wi
 
 ## Evidence so far
 
-EVIDENCE_TABLE
+None of this is hardware evidence. The [test kit](player-test-kit.md) lists what a Raspberry Pi must show.
+
+| Part | How it was tested |
+| --- | --- |
+| Image build | Run on Linux. Repeated builds of one commit gave the same bytes. |
+| Boot and services | The image started in QEMU 8.2 as a **Raspberry Pi 3**, because QEMU of that version has no Raspberry Pi 4. The kernel, systemd, the provisioning, the agent with `READY` and watchdog messages, the import and the time synchronization of the image ran. |
+| Kiosk | In the same emulation, without video hardware (`headless` output, software rendering). The compositor, rotation, slate and Chromium with its policy ran. A signed schedule in French appeared at 1080 × 1920 in portrait. |
+| Protection | In the emulation Chromium reached the agent and no other address. No process was left after the compositor was killed. |
+| Supervisor | In the emulation a killed page was detected and Chromium was restarted, and repeated failures led to the slate and the alert. The emulation is too slow for the times to mean anything. The [simulation](player-test-kit.md#simulation-on-linux) measures them on Linux. |
+| Checked only as files | `config.txt`, the HDMI mode, the RTC overlay and the hardware watchdog, which the emulation cannot run |
+
+**First start of Chromium** — In three cold starts under emulation Chromium showed a white page and never opened the agent. In each the log says that its network service had been terminated during the start. Every later start with the files in memory worked. The cause is probably the time limit of Chromium for a very slow start, but this is not proven. In normal operation the supervisor restarts Chromium after 30 seconds without a frame. T01 on the Raspberry Pi must show that a cold start needs no restart: `lumora-report` must contain no `no-progress`.
