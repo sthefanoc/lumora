@@ -1,0 +1,19 @@
+html,
+body {
+  margin: 0;
+  overflow: hidden;
+  background: #14202b;
+  cursor: none;
+  user-select: none;
+}
+
+.picture,
+.picture > * {
+  display: block;
+  width: 972px;
+  height: 777.6px;
+}
+
+.picture > * {
+  object-fit: contain;
+}

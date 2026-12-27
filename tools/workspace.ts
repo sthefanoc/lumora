@@ -1,3 +1,4 @@
+const browserTest = /\.browser\.spec\.ts$/;
 const collectedTest = /\.(test|spec)\.[cm]?[jt]sx?$/;
 const looksLikeTest =
   /(^|\/)__tests__\/.*\.[cm]?[jt]sx?$|[._-](tests?|specs?)\.[cm]?[jt]sx?$/i;
@@ -5,7 +6,7 @@ const looksLikeTest =
 /**
  * Reports code that the other checks would skip without an error: workspace
  * directories that `pnpm --recursive run typecheck` ignores, and test files
- * whose names Vitest does not collect.
+ * that neither Vitest nor a `test:browser` script collects.
  *
  * @param files Repository-relative POSIX paths.
  */
@@ -15,6 +16,7 @@ export function checkWorkspace(
 ): string[] {
   const problems: string[] = [];
 
+  const withBrowserTests = new Set<string>();
   const packages = new Set(
     files.flatMap((file) => /^(?:apps|packages)\/[^/]+(?=\/)/.exec(file) ?? []),
   );
@@ -30,6 +32,7 @@ export function checkWorkspace(
     if (!scripts?.typecheck) {
       problems.push(`${manifest}: missing typecheck script`);
     }
+    if (scripts?.['test:browser']) withBrowserTests.add(directory);
   }
 
   for (const file of files) {
@@ -37,6 +40,10 @@ export function checkWorkspace(
       problems.push(
         `${file}: test would not run, name it *.test.ts or *.test.tsx`,
       );
+    }
+    const directory = file.split('/', 2).join('/');
+    if (browserTest.test(file) && !withBrowserTests.has(directory)) {
+      problems.push(`${file}: ${directory} has no test:browser script`);
     }
   }
   return problems;
