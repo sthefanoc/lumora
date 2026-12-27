@@ -133,6 +133,15 @@ describe('Supervision', () => {
     expect(effects).toEqual(['start', 'stop', 'start']);
   });
 
+  it('gives a new page time to connect after its first frames', () => {
+    // The page draws its own slate before it has a connection.
+    agent!.disconnectedAtMs = now - MINUTE;
+    run(3 * SECOND);
+    agent!.disconnectedAtMs = null;
+    run(MINUTE);
+    expect(effects).toEqual(['start']);
+  });
+
   it('keeps a loaded page while the agent restarts, but counts it', () => {
     for (const pid of [2, 3]) {
       run(MINUTE);

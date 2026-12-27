@@ -1,6 +1,13 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { dirname, join } from 'node:path';
 import { messageOf, type Log } from '@lumora/agent/src/log.ts';
 import { monotonicMs, readStatus } from './status.ts';
 import { Supervision } from './supervision.ts';
@@ -10,7 +17,7 @@ const STEP_MS = 250;
 export interface KioskOptions {
   statusFile: string;
   alertFile: string;
-  /** Emptied before every start, so no crash message or cache survives. */
+  /** Every start gets a new profile here, so no crash message survives. */
   profileDirectory: string;
   /** The browser and its arguments. It must accept `--user-data-dir`. */
   browser: string[];
@@ -30,21 +37,28 @@ export function runKiosk(options: KioskOptions): () => void {
     if (child) killGroup(child);
   };
 
-  const start = () => {
-    stop();
+  const newProfile = (): string => {
     try {
-      rmSync(profileDirectory, { recursive: true, force: true });
       mkdirSync(profileDirectory, { recursive: true, mode: 0o700 });
+      for (const name of readdirSync(profileDirectory)) {
+        removeQuietly(join(profileDirectory, name));
+      }
+      return mkdtempSync(join(profileDirectory, 'start-'));
     } catch (error) {
       log('profile-failed', { message: messageOf(error) });
+      return profileDirectory;
     }
+  };
+
+  const start = () => {
+    stop();
+    const profile = newProfile();
     const [command = '', ...args] = browser;
     // Its own group, so that every process of the browser can be ended.
-    const child = spawn(
-      command,
-      [`--user-data-dir=${profileDirectory}`, ...args],
-      { detached: true, stdio: ['ignore', 'ignore', 'inherit'] },
-    );
+    const child = spawn(command, [`--user-data-dir=${profile}`, ...args], {
+      detached: true,
+      stdio: ['ignore', 'ignore', 'inherit'],
+    });
     current = child;
     log('browser-started', { pid: child.pid ?? null });
     const ended = (reason: string) => {
@@ -91,6 +105,15 @@ export function runKiosk(options: KioskOptions): () => void {
     clearInterval(timer);
     stop();
   };
+}
+
+/** The processes of the previous browser can still write while they end. */
+function removeQuietly(path: string): void {
+  try {
+    rmSync(path, { recursive: true, force: true });
+  } catch {
+    // The next start tries again.
+  }
 }
 
 function killGroup({ pid }: ChildProcess): void {

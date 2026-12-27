@@ -57,6 +57,7 @@ export async function runPlayer(
     ) {
       pages.add(response);
       disconnectedAtMs = null;
+      publish();
       response.once('close', () => {
         pages.delete(response);
         if (pages.size > 0) return;

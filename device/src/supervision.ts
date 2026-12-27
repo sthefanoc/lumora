@@ -12,8 +12,8 @@ const AGENT_SILENCE_MS = 10_000;
 const AGENT_WAIT_MS = 60_000;
 /** The page opens a new connection one second after it loses one. */
 const RECONNECT_MS = 1_500;
-/** Time that a page has to notice a restarted agent and connect to it. */
-const AGENT_RETURN_MS = 5_000;
+/** Time that a new page, or any page after a restart of the agent, has to connect. */
+const CONNECT_MS = 5_000;
 
 export type Failure =
   'no-progress' | 'page-lost' | 'browser-exited' | 'agent-stopped';
@@ -46,7 +46,7 @@ export class Supervision {
   #retryAtMs = 0;
   #healthySinceMs = 0;
   /** The page reported progress, so it shows its own slate when needed. */
-  #isLoaded = false;
+  #loadedAtMs: number | null = null;
   /** The next failure returns to the fallback. */
   #onProbation = false;
   #hasAlert = false;
@@ -90,7 +90,7 @@ export class Supervision {
     const { progressAtMs, disconnectedAtMs } = agent;
     const agentSinceMs = this.#agent.sinceMs;
     if (progressAtMs !== null && progressAtMs > this.#startedAtMs) {
-      this.#isLoaded = true;
+      this.#loadedAtMs ??= nowMs;
     }
     const drawnAtMs = Math.max(
       this.#startedAtMs,
@@ -101,10 +101,10 @@ export class Supervision {
     // A page that crashed shows an error of the browser. Its connection ends
     // at once, long before the missing progress would be noticed.
     if (
-      this.#isLoaded &&
+      this.#loadedAtMs !== null &&
       disconnectedAtMs !== null &&
       nowMs - disconnectedAtMs >= RECONNECT_MS &&
-      nowMs - agentSinceMs >= AGENT_RETURN_MS
+      nowMs - Math.max(agentSinceMs, this.#loadedAtMs) >= CONNECT_MS
     ) {
       return this.#fail(nowMs, 'page-lost');
     }
@@ -121,7 +121,7 @@ export class Supervision {
     this.#mode = 'running';
     this.#startedAtMs = nowMs;
     this.#healthySinceMs = nowMs;
-    this.#isLoaded = false;
+    this.#loadedAtMs = null;
     this.#effects.start();
   }
 
@@ -146,7 +146,7 @@ export class Supervision {
     } else if (failure === 'agent-stopped') {
       // A loaded page shows its slate and reconnects by itself. One that is
       // still loading would show an error of the browser.
-      if (this.#isLoaded) return;
+      if (this.#loadedAtMs !== null) return;
       this.#effects.stop();
       this.#mode = 'waiting';
       this.#waitingSinceMs = nowMs;
