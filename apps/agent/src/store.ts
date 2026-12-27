@@ -15,10 +15,13 @@ import type { VerifiedManifest } from './manifest.ts';
 import { Rejection } from './rejection.ts';
 import { StorageError, storageCodeOf } from './storage-error.ts';
 
-/** Increase it with every schema change and migrate older files. */
+/**
+ * Increase it with every schema change and migrate older files. Version 1 was
+ * never deployed, so it has no migration.
+ */
 const VERSION = 2;
 
-const SCHEMA_1 = `
+const SCHEMA = `
   CREATE TABLE manifest_set (
     slot TEXT PRIMARY KEY CHECK (slot IN ('active', 'previous')),
     jws TEXT NOT NULL
@@ -74,23 +77,24 @@ const SCHEMA_1 = `
     last_ms INTEGER
   ) STRICT;
   INSERT INTO loss (id, count) VALUES (1, 0);
-`;
 
-const SCHEMA_2 = `
-  -- The current run of the agent, and the end of an earlier one that is not
-  -- judged yet. That needs trusted time.
+  -- How the earlier run ended, with the last time it saved. It is pending until
+  -- trusted time shows how long nothing was saved.
   CREATE TABLE run (
     id INTEGER PRIMARY KEY CHECK (id = 1),
-    is_running INTEGER NOT NULL,
-    is_unsettled INTEGER NOT NULL,
-    is_suspect INTEGER NOT NULL,
-    last_saved_ms INTEGER
+    is_stopped INTEGER NOT NULL,
+    is_pending INTEGER NOT NULL,
+    reason TEXT,
+    boot_id TEXT,
+    trusted_ms REAL,
+    monotonic_ms REAL
   ) STRICT;
-  INSERT INTO run VALUES (1, 0, 0, 0, NULL);
+  INSERT INTO run (id, is_stopped, is_pending) VALUES (1, 0, 0);
 
   CREATE TABLE gap (
     from_ms INTEGER,
-    to_ms INTEGER NOT NULL
+    to_ms INTEGER NOT NULL,
+    reason TEXT
   ) STRICT;
 `;
 
@@ -242,14 +246,12 @@ export class Store {
         database.exec('PRAGMA journal_mode = WAL');
         database.exec('PRAGMA synchronous = FULL');
       }
-      if (mode !== 'read-only' && versionOf(database) < VERSION) {
+      if (isNew) {
         this.markJournalCurrent(true);
-        migrate(database);
+        createSchema(database);
       }
       const version = versionOf(database);
-      // Playback can read an older file that cannot be migrated yet.
-      const isOlder = mode === 'read-only' && version > 0 && version < VERSION;
-      if (version !== VERSION && !isOlder) {
+      if (version !== VERSION) {
         throw new StorageError(
           'storage-unsupported',
           `Unknown database version ${version}`,
@@ -497,13 +499,13 @@ const versionOf = (database: DatabaseSync): number =>
 const hasAccepted = (database: DatabaseSync): boolean =>
   database.prepare('SELECT 1 FROM accepted LIMIT 1').get() !== undefined;
 
-function migrate(database: DatabaseSync): void {
+function createSchema(database: DatabaseSync): void {
   database.exec('BEGIN IMMEDIATE');
-  // Another process may have done it in the meantime.
-  const version = versionOf(database);
-  if (version < 1) database.exec(SCHEMA_1);
-  if (version < 2) database.exec(SCHEMA_2);
-  if (version < VERSION) database.exec(`PRAGMA user_version = ${VERSION}`);
+  // Another process may have created it in the meantime.
+  if (versionOf(database) === 0) {
+    database.exec(SCHEMA);
+    database.exec(`PRAGMA user_version = ${VERSION}`);
+  }
   database.exec('COMMIT');
 }
 

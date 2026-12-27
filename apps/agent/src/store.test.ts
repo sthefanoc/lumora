@@ -1,8 +1,6 @@
 import { rmSync, symlinkSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
+import { join } from 'node:path';
 import { describe, expect, it, onTestFinished } from 'vitest';
-import { Journal } from './journal.ts';
 import { storageCodeOf } from './storage-error.ts';
 import { Store } from './store.ts';
 import { temporaryDirectory } from './testing/support.ts';
@@ -28,36 +26,6 @@ function setUp() {
   store.close();
   return { path, open };
 }
-
-describe('a database of version 1', () => {
-  function setUpOlder() {
-    const { path, open } = setUp();
-    const database = new DatabaseSync(path);
-    database.exec('DROP TABLE run; DROP TABLE gap; PRAGMA user_version = 1');
-    database.close();
-    rmSync(join(dirname(path), 'journal-current'), { force: true });
-    return { path, open };
-  }
-
-  it('is migrated and keeps its content', () => {
-    const store = setUpOlder().open();
-    expect(store.clock()).toEqual(RECORD);
-    const journal = new Journal(store);
-    journal.flush();
-    // What an older release did is unknown, but no sign of a loss.
-    expect(journal.settle(2)).toBeNull();
-  });
-
-  it('is read while nothing can be written', () => {
-    const { path, open } = setUpOlder();
-    symlinkSync('missing/log', `${path}-wal`);
-    const store = open();
-    expect(store.clock()).toEqual(RECORD);
-    rmSync(`${path}-wal`);
-    store.reopen();
-    expect(new Journal(store).gaps()).toEqual([]);
-  });
-});
 
 // Obstacles stand in for a full and a read-only disk, which need a mount.
 describe('a disk that takes no new files', () => {

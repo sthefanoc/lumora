@@ -178,6 +178,8 @@ export class Player implements Playback {
       log('events-lost', { count: journal.unsavedCount });
       return;
     }
+    // The next run measures the silence from here.
+    this.#clock.save();
     this.#attempt(() => {
       journal.close();
     });
@@ -433,7 +435,7 @@ export class Player implements Playback {
     const nowMs = this.#clock.now();
     if (nowMs === null) return;
     this.#attempt(() => {
-      const gap = this.#options.journal.settle(nowMs);
+      const gap = this.#options.journal.settle(nowMs, this.#options.clock);
       if (gap) this.#options.log('reporting-incomplete', { ...gap });
     });
   }

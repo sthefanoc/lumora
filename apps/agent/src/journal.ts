@@ -1,4 +1,5 @@
 import type { OutcomeReport } from '@lumora/contracts';
+import { DRIFT_BUDGET_MS, type ClockSource } from './clock.ts';
 import type { Store } from './store.ts';
 
 const RETENTION_MS = 7 * 24 * 60 * 60 * 1_000;
@@ -8,9 +9,11 @@ const MAX_EVENTS = 7 * 24 * 60 * 60;
 const MAX_UNSAVED = 10_000;
 /**
  * A running agent saves its clock every 60 seconds. If more time than this
- * passed before the next start, it may have played without saving.
+ * passed before the next start, plays may be missing.
  */
 const MAX_SILENCE_MS = 90_000;
+/** Above it the two oldest become one, so no range is ever forgotten. */
+const MAX_GAPS = 100;
 const NO_LOSS: Loss = { count: 0, firstMs: null, lastMs: null };
 
 export interface PlaybackEvent {
@@ -43,9 +46,26 @@ export interface Loss {
  * number is unknown.
  */
 export interface Gap {
-  /** Null when the agent never saved a trusted time before it. */
+  /** Null when the start is unknown. */
   fromMs: number | null;
   toMs: number;
+  /**
+   * What is known about the end of the earlier run. It never proves that no
+   * play is missing: a later run may have left no trace at all.
+   *
+   * - `write-failed`: an event could not be saved.
+   * - `stopped`: the last thing that was saved is a normal stop.
+   * - `no-saved-time`: no earlier run saved anything, as on a new player.
+   */
+  reason: 'write-failed' | 'stopped' | 'no-saved-time' | null;
+}
+
+/** The end of the earlier run, as the `run` table keeps it. */
+interface Ending {
+  reason: Gap['reason'];
+  bootId: string | null;
+  trustedMs: number | null;
+  monotonicMs: number | null;
 }
 
 /**
@@ -66,8 +86,8 @@ export class Journal {
   readonly #unsaved = new Map<string, StoredEvent>();
   #hasBegun = false;
   #isSettled = false;
-  /** First trusted time of this run. */
-  #startedMs: number | null = null;
+  /** When this run first had trusted time, on the monotonic clock. */
+  #startedAtMs: number | null = null;
   /** Plays of this run that have a row without an outcome. */
   readonly #open = new Set<string>();
   /** Plays that were counted as lost although they have a row. */
@@ -177,7 +197,7 @@ export class Journal {
 
   /**
    * Leaves a trace of the failure that works on a full disk. A read-only disk
-   * refuses it too. Then only the silence shows that something is missing.
+   * refuses it too. It only adds losses that the silence is too short to show.
    */
   #distrust(): void {
     try {
@@ -189,56 +209,86 @@ export class Journal {
 
   /**
    * Keeps how the earlier run ended, before this one saves its clock. An
-   * earlier end that was never judged stays.
+   * earlier end that is still pending stays.
    */
   #begin(): void {
     this.#store.run(
-      `UPDATE run SET
-         last_saved_ms = CASE WHEN is_unsettled THEN last_saved_ms
-           ELSE (SELECT CAST(trusted_ms AS INTEGER) FROM clock) END,
-         is_unsettled = is_unsettled OR is_running OR ?1,
-         is_suspect = is_suspect OR ?1,
-         is_running = 1`,
-      this.#store.isJournalCurrent ? 0 : 1,
+      `UPDATE run SET (boot_id, trusted_ms, monotonic_ms, reason) = (
+         SELECT max(boot_id), max(trusted_ms), max(monotonic_ms),
+           iif(run.is_stopped, 'stopped', NULL) FROM clock
+       ) WHERE NOT is_pending`,
     );
+    this.#store.run('UPDATE run SET is_pending = 1, is_stopped = 0');
+    if (!this.#store.isJournalCurrent) {
+      this.#store.run("UPDATE run SET reason = 'write-failed'");
+    }
   }
 
   /**
-   * Records a gap if the earlier run may have lost events. Call it with trusted
-   * time until it has worked. Returns the new gap.
+   * Records a gap if nothing was saved for too long before this run. Call it
+   * with trusted time until it has worked. Returns the new gap.
    */
-  settle(nowMs: number): Gap | null {
-    this.#startedMs ??= Math.round(nowMs);
+  settle(
+    nowMs: number,
+    clock: Pick<ClockSource, 'bootId' | 'monotonicMs'>,
+  ): Gap | null {
+    const atMs = clock.monotonicMs();
+    this.#startedAtMs ??= atMs;
     if (this.#isSettled || !this.#hasBegun) return null;
-    const toMs = this.#startedMs;
+    const startedAtMs = this.#startedAtMs;
+    // A synchronization since then corrects the start as well.
+    const toMs = Math.round(nowMs - (atMs - startedAtMs));
     const gap = this.#store.transaction(() => {
-      const run = this.#store.get(
-        `SELECT is_suspect AS isSuspect, last_saved_ms AS fromMs FROM run
-         WHERE is_unsettled`,
-      ) as { isSuspect: number; fromMs: number | null } | undefined;
-      if (!run) return null;
-      this.#store.run('UPDATE run SET is_unsettled = 0, is_suspect = 0');
-      const { fromMs } = run;
-      const isSilent = fromMs !== null && toMs - fromMs > MAX_SILENCE_MS;
-      if (!run.isSuspect && !isSilent) return null;
-      // A synchronization can have set the time back.
-      const start = fromMs === null ? null : Math.min(fromMs, toMs);
-      this.#store.run('INSERT INTO gap VALUES (?, ?)', start, toMs);
-      return { fromMs: start, toMs };
+      const ending = this.#store.get(
+        `SELECT reason, boot_id AS bootId, trusted_ms AS trustedMs,
+           monotonic_ms AS monotonicMs FROM run WHERE is_pending`,
+      ) as Ending | undefined;
+      this.#store.run('UPDATE run SET is_pending = 0');
+      const found = ending
+        ? gapAfter(ending, toMs, startedAtMs, clock.bootId)
+        : null;
+      if (found) this.#addGap(found);
+      return found;
     });
     this.#isSettled = true;
     return gap;
   }
 
-  /** Records a normal stop, after which silence means nothing. */
+  #addGap({ fromMs, toMs, reason }: Gap): void {
+    const { count } = this.#store.get('SELECT count(*) AS count FROM gap') as {
+      count: number;
+    };
+    if (count >= MAX_GAPS) {
+      const [first, second] = this.gaps() as [Gap, Gap];
+      const isOpen = first.fromMs === null || second.fromMs === null;
+      this.#store.run(
+        `UPDATE gap SET from_ms = ?, to_ms = ?, reason = ?
+         WHERE rowid = (SELECT min(rowid) FROM gap)`,
+        isOpen ? null : Math.min(first.fromMs!, second.fromMs!),
+        Math.max(first.toMs, second.toMs),
+        first.reason === second.reason ? first.reason : null,
+      );
+      this.#store.run(
+        `DELETE FROM gap WHERE rowid = (
+           SELECT rowid FROM gap ORDER BY rowid LIMIT 1 OFFSET 1
+         )`,
+      );
+    }
+    this.#store.run('INSERT INTO gap VALUES (?, ?, ?)', fromMs, toMs, reason);
+  }
+
+  /** Records a normal stop. It is only a reason for the silence after it. */
   close(): void {
     this.flush();
-    this.#store.run('UPDATE run SET is_running = 0');
+    this.#store.run('UPDATE run SET is_stopped = 1');
   }
 
   gaps(): Gap[] {
     return this.#store
-      .all('SELECT from_ms AS fromMs, to_ms AS toMs FROM gap ORDER BY rowid')
+      .all(
+        `SELECT from_ms AS fromMs, to_ms AS toMs, reason FROM gap
+         ORDER BY rowid`,
+      )
       .map((row) => ({ ...row }) as unknown as Gap);
   }
 
@@ -335,4 +385,35 @@ function addLoss(a: Loss, b: Loss): Loss {
     firstMs: starts.length > 0 ? Math.min(...starts) : null,
     lastMs: ends.length > 0 ? Math.max(...ends) : null,
   };
+}
+
+/** The gap between the end of a run and the next start, if there is one. */
+function gapAfter(
+  { reason, bootId, trustedMs, monotonicMs }: Ending,
+  toMs: number,
+  startedAtMs: number,
+  currentBootId: string,
+): Gap | null {
+  if (monotonicMs === null) {
+    return { fromMs: null, toMs, reason: reason ?? 'no-saved-time' };
+  }
+  let fromMs: number | null;
+  if (bootId === currentBootId) {
+    // The monotonic clock measures the silence whatever happened to the time.
+    const silenceMs = startedAtMs - monotonicMs;
+    if (reason !== 'write-failed' && silenceMs <= MAX_SILENCE_MS) return null;
+    fromMs = Math.floor(toMs - silenceMs);
+  } else {
+    // A start that is not later than the end means that the clock was set back.
+    const silenceMs = trustedMs === null ? 0 : toMs - trustedMs;
+    const isShort = silenceMs > 0 && silenceMs <= MAX_SILENCE_MS;
+    if (reason !== 'write-failed' && isShort) return null;
+    // The saved time can be ahead by the error that clock trust accepts.
+    fromMs =
+      trustedMs === null || silenceMs <= 0
+        ? null
+        : Math.floor(trustedMs - DRIFT_BUDGET_MS);
+  }
+  if (fromMs !== null && fromMs >= toMs) fromMs = null;
+  return { fromMs, toMs, reason };
 }
