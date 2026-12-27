@@ -67,6 +67,7 @@ Require Idempotency-Key for publishing and withdrawal. Persist the result per ac
   "bindingId": "ba1f68be-516c-4b9f-9de5-e6e52cc646e2",
   "generation": 42,
   "timeZone": "America/Sao_Paulo",
+  "locale": "pt-BR",
   "template": "portrait-v1",
   "hours": "always",
   "validUntil": "2027-04-05T12:00:00Z",
@@ -82,6 +83,8 @@ Require Idempotency-Key for publishing and withdrawal. Persist the result per ac
   }]
 }
 ```
+
+Include the venue locale in each signed manifest. Support BCP 47 language tags for Portuguese (pt-BR), English (en), Spanish (es) and French (fr). Bundle all four translation catalogs locally for offline playback. Share message keys between preview and player. Translate stable API error codes in the client. Check catalog completeness and placeholder consistency in CI.
 
 Media items add digest, position and durationMs. Asset entries carry SHA-256 digest, byte length and MIME type. Feed items carry source, observedAt and expiry. Use a standard signed JWS envelope with a pinned verification key and key ID. Keep signing keys in managed secret storage. Ship overlapping trusted keys before rotating.
 
