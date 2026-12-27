@@ -102,9 +102,14 @@ for (const locale of LOCALES) {
       await expect
         .poll(() => device.count('player', 'damaged-file'))
         .toBeGreaterThan(0);
+      // The first page after a start is a slate, which has neither title.
       await expect
-        .poll(async () => (await device.text())?.includes(newText))
-        .toBe(false);
+        .poll(async () => {
+          const text = (await device.text()) ?? '';
+          return text.includes(oldText) && !text.includes(newText);
+        })
+        .toBe(true);
+      await sleep(2_000);
       await expectSet('damaged file in storage', false);
       expect(device.count('kiosk', 'alert')).toBe(0);
       record('T03', locale, { shown });
