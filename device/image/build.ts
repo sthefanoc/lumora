@@ -275,11 +275,17 @@ function collectFiles(
   // Only the files of a package. Its scripts would have to run on the device
   // and only register the browser as the default of the desktop.
   for (const path of packages) run('dpkg-deb', ['--extract', path, root]);
-  // Flags for desktops, and a preference among fonts whose link out of the
-  // directory not every version of tar extracts. The image works without both.
-  for (const unused of ['etc/chromium.d', 'etc/fonts']) {
-    rmSync(join(root, unused), { recursive: true, force: true });
-  }
+  // Flags for desktops.
+  rmSync(join(root, 'etc/chromium.d'), { recursive: true, force: true });
+  // Prefers Noto for Chinese, Japanese and Korean. In the package it is a link
+  // out of the directory, which not every version of tar extracts.
+  const cjk = '70-fonts-noto-cjk.conf';
+  rmSync(join(root, 'etc/fonts'), { recursive: true, force: true });
+  mkdirSync(join(root, 'etc/fonts/conf.d'), { recursive: true });
+  copyFileSync(
+    join(root, 'usr/share/fontconfig/conf.avail', cjk),
+    join(root, 'etc/fonts/conf.d', cjk),
+  );
 
   const files = join(here, 'files');
   for (const entry of readdirSync(files, {

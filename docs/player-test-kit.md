@@ -9,7 +9,7 @@ pnpm --filter @lumora/player-tests exec playwright install --with-deps chromium
 pnpm simulate:player
 ```
 
-It takes about eight minutes and is not part of `pnpm check`. `-g pt-BR` after the command selects one language. Results are written to `tests/player/test-results/simulated-*.json`.
+It takes about ten minutes and is not part of `pnpm check`. `-g pt-BR` after the command selects one language. Results are written to `tests/player/test-results/simulated-*.json`.
 
 | Case | In each of the four languages |
 | --- | --- |

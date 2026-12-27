@@ -91,13 +91,20 @@ for (const locale of LOCALES) {
       device.boot();
       await expectSet('restart after all faults', true);
 
-      // Damage on the storage: the agent returns to the set before.
+      // Damage of the same length: the agent finds it while the set is already
+      // on screen and then returns to the set before.
       await device.cutPower();
       writeFileSync(
         join(device.root, 'data/media', badClip.asset.digest),
         Buffer.alloc(badClip.asset.byteLength),
       );
       device.boot();
+      await expect
+        .poll(() => device.count('player', 'damaged-file'))
+        .toBeGreaterThan(0);
+      await expect
+        .poll(async () => (await device.text())?.includes(newText))
+        .toBe(false);
       await expectSet('damaged file in storage', false);
       expect(device.count('kiosk', 'alert')).toBe(0);
       record('T03', locale, { shown });

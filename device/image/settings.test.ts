@@ -55,6 +55,14 @@ describe('image files', () => {
     }
   });
 
+  it('let the compositor write its socket', () => {
+    const content = unit('lumora-kiosk.service');
+    const { id } = accounts.find((entry) => entry.name === 'lumora-kiosk')!;
+    expect(valuesOf(content, 'ReadWritePaths')).toEqual([`-/run/user/${id}`]);
+    // It would make /run/user inaccessible.
+    expect(valuesOf(content, 'ProtectHome')).toEqual([]);
+  });
+
   it('start the agent before the kiosk and without a network', () => {
     expect(valuesOf(unit('lumora-kiosk.service'), 'After').join(' ')).toContain(
       'lumora-agent.service',

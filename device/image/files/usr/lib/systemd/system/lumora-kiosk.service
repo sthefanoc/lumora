@@ -37,7 +37,9 @@ OOMScoreAdjust=500
 CapabilityBoundingSet=
 NoNewPrivileges=yes
 ProtectSystem=strict
-ProtectHome=yes
+# ProtectHome would also hide /run/user, where the compositor has its socket.
+InaccessiblePaths=/home /root
+ReadWritePaths=-/run/user/901
 PrivateTmp=yes
 ProtectClock=yes
 ProtectControlGroups=yes
