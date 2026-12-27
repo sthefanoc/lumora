@@ -18,3 +18,9 @@ All cases are pending. For each run record build SHA, device image, fixture gene
 | T12 | Simulate 1,000 players for one hour, a simultaneous reconnect and a staged rollback. | Steady-state manifest p95 below 500 ms, fewer than 1% server errors, backlog drains within ten minutes and rollback preserves tenant isolation. |
 
 Renderer progress cannot prove a lit panel or human attention. Record physical observations separately. Block release on any cross-tenant access, unauthorized creative, unsafe installation or loss of expiry enforcement.
+
+## Mandatory language checks
+
+Run T01–T03 in Portuguese, English, Spanish and French for M1. For M2 repeat T05 with each console language paired with each venue language (16 combinations). Verify that preferences survive restart, the preview matches the offline screen and changing the console language leaves published content unchanged.
+
+Check accents, plurals, dates, prices, long labels, validation errors and screen reader labels. Block release for missing translations, exposed message keys, clipped text or an unintended language switch.
