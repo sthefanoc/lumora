@@ -1,8 +1,12 @@
+import { closeSync, existsSync, fsyncSync, openSync, statSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { DatabaseSync, type StatementSync } from 'node:sqlite';
+import { pathToFileURL } from 'node:url';
 import { localeSchema, type Locale } from '@lumora/contracts';
 import type { ClockRecord } from './clock.ts';
 import type { VerifiedManifest } from './manifest.ts';
 import { Rejection } from './rejection.ts';
+import { StorageError, storageCodeOf } from './storage-error.ts';
 
 /** Increase it with every schema change and migrate older files. */
 const VERSION = 1;
@@ -29,7 +33,7 @@ const SCHEMA = `
   INSERT INTO activation (id, count) VALUES (1, 0);
 
   CREATE TABLE problem (
-    id INTEGER PRIMARY KEY CHECK (id = 1),
+    area TEXT PRIMARY KEY CHECK (area IN ('content', 'storage')),
     code TEXT NOT NULL,
     generation INTEGER,
     at_ms INTEGER
@@ -67,6 +71,9 @@ const SCHEMA = `
 
 export type Slot = 'active' | 'previous';
 
+/** An update or a stored set, or the disk and the database. */
+export type ProblemArea = 'content' | 'storage';
+
 export interface Problem {
   code: string;
   generation: number | null;
@@ -78,35 +85,150 @@ export interface Problem {
  * returns, so a committed activation or event survives a power loss.
  */
 export class Store {
-  readonly database: DatabaseSync;
+  database: DatabaseSync;
+  readonly #path: string;
+  readonly #timeoutMs: number;
   readonly #statements = new Map<string, StatementSync>();
+  readonly #unsavedProblems = new Map<ProblemArea, Problem>();
+  /** Whether writes cannot succeed before `reopen`. */
+  #isLimited = false;
 
-  /** Throws when the file is damaged or newer than this build. */
-  constructor(path: string) {
-    // An import from the command line may hold the write lock for a moment.
-    this.database = new DatabaseSync(path, { timeout: 5_000 });
-    try {
-      this.database.exec('PRAGMA journal_mode = WAL');
-      this.database.exec('PRAGMA synchronous = FULL');
-      const check = this.get('PRAGMA quick_check');
-      if (check?.quick_check !== 'ok') throw new Error('Damaged database');
-      this.transaction(() => {
-        const version = this.get('PRAGMA user_version')?.user_version;
-        if (version === VERSION) return;
-        if (version !== 0) {
-          throw new Error(`Unsupported database version ${String(version)}`);
+  /**
+   * On a disk that is full or read-only the stored sets can still be read, so
+   * the player continues and only writes fail.
+   *
+   * @param timeoutMs How long a call may wait for another process. The agent
+   * uses a short time, because waiting stops its display states.
+   * @throws an error with a code from `storageCodeOf`.
+   */
+  constructor(path: string, timeoutMs = 5_000) {
+    this.#path = path;
+    this.#timeoutMs = timeoutMs;
+    this.database = this.#open(true);
+  }
+
+  close(): void {
+    this.#statements.clear();
+    if (this.database.isOpen) this.database.close();
+  }
+
+  /** Whether `reopen` could make writes work again. */
+  get isLimited(): boolean {
+    return this.#isLimited;
+  }
+
+  reopen(): void {
+    this.close();
+    // Reading the whole file again would stop the display states.
+    this.database = this.#open(false);
+  }
+
+  /**
+   * Records outside the database that this player has one. Without the record,
+   * an empty file would look like a new player, and the highest accepted
+   * generation would be forgotten.
+   */
+  markProvisioned(): void {
+    const marker = this.#marker;
+    if (existsSync(marker)) return;
+    for (const path of [marker, dirname(marker)]) {
+      const file = openSync(path, path === marker ? 'w' : 'r');
+      try {
+        fsyncSync(file);
+      } finally {
+        closeSync(file);
+      }
+    }
+  }
+
+  get #marker(): string {
+    return join(dirname(this.#path), 'provisioned');
+  }
+
+  #open(isChecked: boolean): DatabaseSync {
+    let failure: unknown;
+    for (const mode of ['normal', 'exclusive', 'read-only'] as const) {
+      try {
+        const database = this.#openAs(mode, isChecked);
+        this.#isLimited = mode !== 'normal';
+        return database;
+      } catch (error) {
+        // The first error says what is wrong. The others follow from the mode.
+        failure ??= error;
+        const code = storageCodeOf(failure);
+        if (code !== 'insufficient-storage' && code !== 'storage-unavailable') {
+          break;
         }
-        this.database.exec(SCHEMA);
-        this.database.exec(`PRAGMA user_version = ${VERSION}`);
-      });
+      }
+    }
+    this.#isLimited = true;
+    throw failure;
+  }
+
+  /**
+   * SQLite normally needs a new shared memory file. It does without one when
+   * no other process may use the database, and needs nothing at all when the
+   * database cannot change.
+   */
+  #openAs(
+    mode: 'normal' | 'exclusive' | 'read-only',
+    isChecked: boolean,
+  ): DatabaseSync {
+    if (mode === 'read-only' && hasContent(`${this.#path}-wal`)) {
+      throw new Error('The latest commits are only in the log');
+    }
+    const database =
+      mode === 'read-only'
+        ? new DatabaseSync(
+            new URL(`${pathToFileURL(this.#path).href}?immutable=1`),
+            { readOnly: true },
+          )
+        : new DatabaseSync(this.#path, { timeout: this.#timeoutMs });
+    try {
+      if (mode === 'exclusive') {
+        database.exec('PRAGMA locking_mode = EXCLUSIVE');
+      }
+      // In this order, because another process may be creating the database.
+      const wasProvisioned = this.#wasProvisioned();
+      const isNew = versionOf(database) === 0;
+      if (isNew && wasProvisioned) {
+        throw new StorageError('history-lost', 'The database is empty');
+      }
+      if (mode !== 'read-only') {
+        database.exec('PRAGMA journal_mode = WAL');
+        database.exec('PRAGMA synchronous = FULL');
+      }
+      if (isNew) createSchema(database);
+      const version = versionOf(database);
+      if (version !== VERSION) {
+        throw new StorageError(
+          'storage-unsupported',
+          `Unknown database version ${version}`,
+        );
+      }
+      if (
+        isChecked &&
+        database.prepare('PRAGMA quick_check').get()?.quick_check !== 'ok'
+      ) {
+        throw new StorageError('storage-damaged', 'The check failed');
+      }
+      try {
+        this.markProvisioned();
+      } catch (error) {
+        // An import marks it again before it accepts a generation.
+        if (isNew) throw error;
+      }
+      return database;
     } catch (error) {
-      this.database.close();
+      database.close();
       throw error;
     }
   }
 
-  close(): void {
-    this.database.close();
+  #wasProvisioned(): boolean {
+    return (
+      existsSync(this.#marker) || existsSync(join(dirname(this.#path), 'media'))
+    );
   }
 
   get(sql: string, ...values: (string | number | null)[]) {
@@ -119,11 +241,27 @@ export class Store {
 
   /** Returns the number of changed rows. */
   run(sql: string, ...values: (string | number | null)[]): number {
-    return Number(this.#prepare(sql).run(...values).changes);
+    return this.#writing(() =>
+      Number(this.#prepare(sql).run(...values).changes),
+    );
+  }
+
+  /** A connection that became read-only stays so until it is opened again. */
+  #writing<T>(work: () => T): T {
+    try {
+      return work();
+    } catch (error) {
+      if (storageCodeOf(error) === 'storage-unavailable') {
+        this.#isLimited = true;
+      }
+      throw error;
+    }
   }
 
   transaction<T>(work: () => T): T {
-    this.database.exec('BEGIN IMMEDIATE');
+    this.#writing(() => {
+      this.database.exec('BEGIN IMMEDIATE');
+    });
     try {
       const result = work();
       this.database.exec('COMMIT');
@@ -200,8 +338,9 @@ export class Store {
         manifest.payload.locale,
         manifest.payload.timeZone,
       );
-      this.run('DELETE FROM problem');
+      this.run("DELETE FROM problem WHERE area = 'content'");
     });
+    this.#unsavedProblems.delete('content');
   }
 
   /** Changes with every activation, also one made by another process. */
@@ -225,21 +364,44 @@ export class Store {
       : UNKNOWN_VENUE;
   }
 
-  /** Why the last update did not activate, or what is wrong with the set. */
-  problem(): Problem | null {
+  /**
+   * Why the last update did not activate or the set is not used, or the last
+   * storage failure.
+   */
+  problem(area: ProblemArea): Problem | null {
+    const unsaved = this.#unsavedProblems.get(area);
+    if (unsaved) return unsaved;
     const row = this.get(
-      'SELECT code, generation, at_ms AS atMs FROM problem',
+      'SELECT code, generation, at_ms AS atMs FROM problem WHERE area = ?',
+      area,
     ) as Problem | undefined;
     return row ? { ...row } : null;
   }
 
-  reportProblem({ code, generation, atMs }: Problem): void {
-    this.run(
-      'INSERT OR REPLACE INTO problem VALUES (1, ?, ?, ?)',
-      code,
-      generation,
-      atMs === null ? null : Math.round(atMs),
-    );
+  /** Never throws. Keeps in memory what cannot be written yet. */
+  reportProblem(area: ProblemArea, { atMs, ...problem }: Problem): void {
+    this.#unsavedProblems.set(area, {
+      ...problem,
+      atMs: atMs === null ? null : Math.round(atMs),
+    });
+    try {
+      this.saveProblems();
+    } catch {
+      // The player calls `saveProblems` again.
+    }
+  }
+
+  saveProblems(): void {
+    for (const [area, { code, generation, atMs }] of this.#unsavedProblems) {
+      this.run(
+        'INSERT OR REPLACE INTO problem VALUES (?, ?, ?, ?)',
+        area,
+        code,
+        generation,
+        atMs,
+      );
+      this.#unsavedProblems.delete(area);
+    }
   }
 
   // Clock
@@ -277,3 +439,19 @@ export class Store {
 }
 
 export const UNKNOWN_VENUE = { locale: 'pt-BR', timeZone: 'UTC' } as const;
+
+const versionOf = (database: DatabaseSync): number =>
+  Number(database.prepare('PRAGMA user_version').get()?.user_version);
+
+function createSchema(database: DatabaseSync): void {
+  database.exec('BEGIN IMMEDIATE');
+  // Another process may have created it in the meantime.
+  if (versionOf(database) === 0) {
+    database.exec(SCHEMA);
+    database.exec(`PRAGMA user_version = ${VERSION}`);
+  }
+  database.exec('COMMIT');
+}
+
+const hasContent = (path: string): boolean =>
+  (statSync(path, { throwIfNoEntry: false })?.size ?? 0) > 0;

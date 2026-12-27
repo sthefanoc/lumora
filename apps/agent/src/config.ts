@@ -1,5 +1,5 @@
-import { readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { z } from 'zod';
 
 /**
@@ -39,9 +39,30 @@ export type Config = z.infer<typeof configSchema>;
 export function readConfig(path: string): Config {
   const config = configSchema.parse(JSON.parse(readFileSync(path, 'utf8')));
   const base = dirname(resolve(path));
-  return {
-    ...config,
-    dataDirectory: resolve(base, config.dataDirectory),
-    rendererDirectory: resolve(base, config.rendererDirectory),
-  };
+  const dataDirectory = resolve(base, config.dataDirectory);
+  const rendererDirectory = resolve(base, config.rendererDirectory);
+  // Every file in the renderer directory is served to the page.
+  if (
+    contains(rendererDirectory, dataDirectory) ||
+    contains(dataDirectory, rendererDirectory) ||
+    contains(rendererDirectory, resolve(path))
+  ) {
+    throw new Error(
+      'The renderer directory must be separate from the data directory and the configuration',
+    );
+  }
+  return { ...config, dataDirectory, rendererDirectory };
+}
+
+/** Whether the directory is or holds the path, after symbolic links. */
+function contains(directory: string, path: string): boolean {
+  const way = relative(realPath(directory), realPath(path));
+  return way !== '..' && !way.startsWith(`..${sep}`);
+}
+
+/** Also resolves a path whose last parts do not exist yet. */
+function realPath(path: string): string {
+  return existsSync(path)
+    ? realpathSync(path)
+    : join(realPath(dirname(path)), basename(path));
 }

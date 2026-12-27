@@ -1,5 +1,5 @@
 import { readFileSync, statSync } from 'node:fs';
-import { hasCode } from './disk.ts';
+import { messageOf, type Log } from './log.ts';
 
 /** Clock trust as defined in decision 0004. */
 
@@ -20,7 +20,7 @@ export interface ClockSource {
    * The value changes with each synchronization.
    */
   synchronizedMs(): number | null;
-  /** Time of the hardware clock. Null if it is absent or lost power. */
+  /** Time of the hardware clock. Null or an error if there is none. */
   rtcMs(): number | null;
 }
 
@@ -40,7 +40,8 @@ export interface ClockRecord {
 
 export interface ClockStorage {
   clock(): ClockRecord | null;
-  saveClock(record: ClockRecord): void;
+  /** Returns whether the record is durable. It is saved again if not. */
+  saveClock(record: ClockRecord): boolean;
 }
 
 /**
@@ -62,6 +63,9 @@ export class TrustedClock {
   #trusted = false;
   #ruleAtMs = 0;
   #savedAtMs = 0;
+  #isSaved = false;
+  readonly #log: Log;
+  #rtcError: string | null = null;
 
   /**
    * Runs the trust rule.
@@ -73,8 +77,10 @@ export class TrustedClock {
     source: ClockSource,
     storage: ClockStorage,
     floorMs: () => number,
+    log: Log = () => {},
   ) {
     this.#source = source;
+    this.#log = log;
     this.#storage = storage;
     this.#floorMs = floorMs;
     const monotonicMs = source.monotonicMs();
@@ -84,7 +90,7 @@ export class TrustedClock {
     const sameBoot = record?.bootId === source.bootId ? record : null;
     this.#comparedAtMs = sameBoot?.monotonicMs ?? monotonicMs;
     this.#offsetMs = sameBoot?.offsetMs ?? source.wallMs() - monotonicMs;
-    this.#sync = sameBoot ? sameBoot.sync : source.synchronizedMs();
+    this.#sync = sameBoot ? sameBoot.sync : this.#synchronizedMs();
     this.#distrustedSync = sameBoot?.distrustedSync ?? null;
     if (record && record.trustedMs !== null) {
       this.#last = { timeMs: record.trustedMs, atMs: this.#comparedAtMs };
@@ -108,8 +114,8 @@ export class TrustedClock {
     ) {
       this.#runRule();
     } else if (
-      this.#trusted &&
-      monotonicMs - this.#savedAtMs >= SAVE_INTERVAL_MS
+      !this.#isSaved ||
+      (this.#trusted && monotonicMs - this.#savedAtMs >= SAVE_INTERVAL_MS)
     ) {
       this.#save();
     }
@@ -119,11 +125,15 @@ export class TrustedClock {
   #compare(): boolean {
     const monotonicMs = this.#source.monotonicMs();
     const offsetMs = this.#source.wallMs() - monotonicMs;
-    const sync = this.#source.synchronizedMs();
+    // The marker of a synchronization stays for the whole boot. If it cannot be
+    // read now, the known one must not look new later.
+    const sync = this.#synchronizedMs() ?? this.#sync;
     const jumped = Math.abs(offsetMs - this.#offsetMs) > JUMP_MS;
     const isNewSync = sync !== null && sync !== this.#sync;
 
     if (jumped) {
+      // Nothing that fails from here on may keep the earlier trust.
+      this.#trusted = false;
       // The synchronization itself can move the clock. Then its time, converted
       // with the new offset, lies between the two comparisons. Otherwise the
       // clock was moved after it.
@@ -150,7 +160,6 @@ export class TrustedClock {
   #runRule(): void {
     const wallMs = this.#source.wallMs();
     const monotonicMs = this.#source.monotonicMs();
-    const rtcMs = this.#source.rtcMs();
     const sync = this.#sync;
     this.#ruleAtMs = monotonicMs;
 
@@ -160,9 +169,11 @@ export class TrustedClock {
     let timeMs: number | null = null;
     if (sync !== null && sync !== this.#distrustedSync) {
       timeMs = wallMs;
-    } else if (rtcMs !== null) {
+    } else {
+      const rtcMs = this.#rtcMs();
       const lastMs = Math.max(this.#floorMs(), this.#continued() ?? 0);
       if (
+        rtcMs !== null &&
         rtcMs >= lastMs - DRIFT_BUDGET_MS &&
         Math.abs(rtcMs - wallMs) <= DRIFT_BUDGET_MS
       ) {
@@ -176,10 +187,32 @@ export class TrustedClock {
     this.#save();
   }
 
+  #synchronizedMs(): number | null {
+    try {
+      return this.#source.synchronizedMs();
+    } catch {
+      return null;
+    }
+  }
+
+  /** A clock that cannot be read is no evidence, whatever the reason. */
+  #rtcMs(): number | null {
+    try {
+      const rtcMs = this.#source.rtcMs();
+      this.#rtcError = null;
+      return rtcMs;
+    } catch (error) {
+      const message = messageOf(error);
+      if (message !== this.#rtcError) this.#log('rtc-failed', { message });
+      this.#rtcError = message;
+      return null;
+    }
+  }
+
   #save(): void {
     const monotonicMs = this.#source.monotonicMs();
     this.#savedAtMs = monotonicMs;
-    this.#storage.saveClock({
+    this.#isSaved = this.#storage.saveClock({
       bootId: this.#source.bootId,
       trustedMs: this.#continued(),
       monotonicMs,
@@ -204,13 +237,8 @@ export function systemClockSource(): ClockSource {
     // Reads the device, not the system clock. Drivers that know about a power
     // loss make the read fail.
     rtcMs() {
-      try {
-        const seconds = readFileSync('/sys/class/rtc/rtc0/since_epoch', 'utf8');
-        return /^\d+\s*$/.test(seconds) ? Number(seconds) * 1_000 : null;
-      } catch (error) {
-        if (hasCode(error, 'ENOENT', 'EINVAL', 'EIO', 'ENODATA')) return null;
-        throw error;
-      }
+      const seconds = readFileSync('/sys/class/rtc/rtc0/since_epoch', 'utf8');
+      return /^\d+\s*$/.test(seconds) ? Number(seconds) * 1_000 : null;
     },
   };
 }

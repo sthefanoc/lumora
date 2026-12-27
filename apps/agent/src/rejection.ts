@@ -1,3 +1,5 @@
+import type { StorageCode } from './storage-error.ts';
+
 export type RejectionCode =
   // The manifest itself
   | 'malformed'
@@ -14,7 +16,8 @@ export type RejectionCode =
   // Its media
   | 'missing-asset'
   | 'corrupt-asset'
-  | 'insufficient-storage'
+  // The disk or the database
+  | StorageCode
   // Another import is running
   | 'busy';
 

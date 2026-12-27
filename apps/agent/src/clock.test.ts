@@ -13,13 +13,22 @@ const FLOOR = START - HOUR;
 function setUp({ floor = FLOOR } = {}) {
   const source = new SimulatedClock(START);
   let record: ClockRecord | null = null;
+  let isWritable = true;
   const storage: ClockStorage = {
     clock: () => record,
     saveClock: (next) => {
       record = next;
+      return isWritable;
     },
   };
-  const start = () => new TrustedClock(source, storage, () => floor);
+  const logged: string[] = [];
+  const start = () =>
+    new TrustedClock(
+      source,
+      storage,
+      () => floor,
+      (event) => logged.push(event),
+    );
   /** Advances in steps of one second, as the agent does. */
   const run = (clock: TrustedClock, ms: number) => {
     for (let elapsed = 0; elapsed < ms; elapsed += SECOND) {
@@ -27,7 +36,9 @@ function setUp({ floor = FLOOR } = {}) {
       clock.tick();
     }
   };
-  return { source, start, run, saved: () => record?.trustedMs };
+  const setWritable = (value: boolean) => (isWritable = value);
+  const saved = () => record?.trustedMs;
+  return { source, start, run, saved, setWritable, logged };
 }
 
 describe('trust at start', () => {
@@ -270,4 +281,67 @@ describe('72 simulated hours offline', () => {
       }
     },
   );
+});
+
+describe('a hardware clock that fails to read', () => {
+  const failing = () => {
+    throw Object.assign(new Error('Remote I/O error'), { code: 'EREMOTEIO' });
+  };
+
+  it('does not matter while a synchronization gives trust', () => {
+    const { source, start, logged } = setUp();
+    source.rtcMs = failing;
+    source.synchronize(START);
+    expect(start().now()).toBe(START);
+    expect(logged).toEqual([]);
+  });
+
+  it('is no evidence and does not stop a later synchronization', () => {
+    const { source, start, run, logged } = setUp();
+    source.rtcMs = failing;
+    const clock = start();
+    run(clock, 5 * MINUTE);
+    expect(clock.now()).toBeNull();
+    expect(logged).toEqual(['rtc-failed']);
+    source.synchronize(START + HOUR);
+    run(clock, SECOND);
+    expect(clock.now()).toBe(START + HOUR + SECOND);
+  });
+
+  it.each([HOUR, -HOUR])('ends trust after a %i ms jump', (ms) => {
+    const { source, start, run } = setUp();
+    source.synchronize(START);
+    const clock = start();
+    source.rtcMs = failing;
+    source.jump(ms);
+    run(clock, SECOND);
+    expect(clock.now()).toBeNull();
+    run(clock, 5 * MINUTE);
+    expect(clock.now()).toBeNull();
+  });
+});
+
+it('does not take a marker that could not be read for a new one', () => {
+  const { source, start, run } = setUp();
+  source.rtc = null;
+  source.synchronize(START);
+  const clock = start();
+  const { synchronizedMs } = source;
+  source.synchronizedMs = () => {
+    throw new Error('Input/output error');
+  };
+  source.jump(HOUR);
+  run(clock, SECOND);
+  source.synchronizedMs = synchronizedMs;
+  run(clock, 2 * MINUTE);
+  expect(clock.now()).toBeNull();
+});
+
+it('saves the time again each second until it is durable', () => {
+  const { start, run, saved, setWritable } = setUp();
+  const clock = start();
+  setWritable(false);
+  run(clock, MINUTE);
+  run(clock, SECOND);
+  expect(saved()).toBe(START + MINUTE + SECOND);
 });

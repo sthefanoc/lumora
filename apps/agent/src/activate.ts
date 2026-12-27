@@ -1,8 +1,9 @@
-import { createReadStream } from 'node:fs';
+import { createReadStream, truncateSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { Asset } from '@lumora/contracts';
 import { fileSize, listDirectory } from './disk.ts';
+import { messageOf } from './log.ts';
 import {
   verifyManifest,
   type PinnedKeys,
@@ -10,6 +11,7 @@ import {
 } from './manifest.ts';
 import { digestOf, type MediaCache, type MediaSource } from './media-cache.ts';
 import { Rejection } from './rejection.ts';
+import { storageCodeOf } from './storage-error.ts';
 import type { Slot, Store } from './store.ts';
 
 const MAX_CLOCK_LEAD_MS = 5 * 60 * 1_000;
@@ -40,10 +42,12 @@ export async function activateManifest(
 ): Promise<VerifiedManifest> {
   const { store, cache } = content;
   let manifest: VerifiedManifest | null = null;
-  const unlock = lockImports(content.directory);
+  let unlock = () => {};
   try {
+    unlock = lockImports(content.directory);
     manifest = verifyManifest(jws, content);
     checkTime(manifest, nowMs);
+    store.markProvisioned();
     store.accept(manifest);
 
     await cache.clearStaging();
@@ -67,14 +71,16 @@ export async function activateManifest(
     store.activate(manifest, replaced);
     return manifest;
   } catch (error) {
-    if (error instanceof Rejection) {
-      store.reportProblem({
-        code: error.code,
+    const rejection = asRejection(error);
+    if (!rejection) throw error;
+    if (rejection.code !== 'busy') {
+      store.reportProblem('content', {
+        code: rejection.code,
         generation: manifest?.payload.generation ?? null,
         atMs: nowMs,
       });
     }
-    throw error;
+    throw rejection;
   } finally {
     unlock();
   }
@@ -138,16 +144,38 @@ export const earliestTime = (
  * when its process dies, so a crash cannot block later imports.
  */
 function lockImports(directory: string): () => void {
-  const lock = new DatabaseSync(join(directory, 'import.lock'), { timeout: 0 });
-  try {
+  const path = join(directory, 'import.lock');
+  const lock = new DatabaseSync(path, { timeout: 0 });
+  const acquire = () => {
     lock.exec('BEGIN EXCLUSIVE');
-  } catch {
+  };
+  try {
+    try {
+      acquire();
+    } catch (error) {
+      if (storageCodeOf(error) !== 'storage-damaged') throw error;
+      // The file never has content. Emptying it in place keeps the locks of
+      // other processes, which a new file would not.
+      truncateSync(path);
+      acquire();
+    }
+  } catch (error) {
     lock.close();
-    throw new Rejection('busy', 'Another import is running');
+    if (storageCodeOf(error) === 'storage-busy') {
+      throw new Rejection('busy', 'Another import is running');
+    }
+    throw error;
   }
   return () => {
     lock.close();
   };
+}
+
+/** The reason not to activate, or null for an unexpected error. */
+export function asRejection(error: unknown): Rejection | null {
+  if (error instanceof Rejection) return error;
+  const code = storageCodeOf(error);
+  return code && new Rejection(code, messageOf(error));
 }
 
 /** Finds media in a directory by content, so file names do not matter. */

@@ -99,8 +99,8 @@ export async function startLoopbackServer({
       }
       if (url === loopbackPaths.outcome) {
         const report = await readReport(request, outcomeReportSchema);
-        if (report) playback.outcome(report);
-        return respond(response, report ? 204 : 400);
+        const isAccepted = report !== null && playback.outcome(report);
+        return respond(response, isAccepted ? 204 : 400);
       }
     }
     if (method !== 'GET') return respond(response, 405);

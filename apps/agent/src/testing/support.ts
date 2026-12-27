@@ -155,6 +155,23 @@ export function openTestContent(
   };
 }
 
+/** The error of SQLite on a full disk. */
+export const fullDiskError = () =>
+  Object.assign(new Error('database or disk is full'), {
+    code: 'ERR_SQLITE_ERROR',
+    errcode: 13,
+  });
+
+/** Makes every write to the database fail until the result is called. */
+export function fillDisk(store: Store): () => void {
+  store.run = () => {
+    throw fullDiskError();
+  };
+  return () => {
+    Reflect.deleteProperty(store, 'run');
+  };
+}
+
 /** Clocks of a simulated device. No evidence for real hardware. */
 export class SimulatedClock implements ClockSource {
   bootId = 'boot-1';

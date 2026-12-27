@@ -5,6 +5,7 @@ import { activateManifest } from './activate.ts';
 import { SimulatedPlayer } from './testing/player.ts';
 import {
   BINDING,
+  fillDisk,
   HOUR,
   manifestWith,
   mediaItem,
@@ -355,12 +356,53 @@ describe('faults of the renderer and media', () => {
     expect(player.journal.pending(10)).toHaveLength(1);
   });
 
-  it('continues when the journal cannot be written', async () => {
+  it('plays on while nothing can be written and saves it later', async () => {
     const player = await start(playlist);
-    player.content.store.database.exec('DROP TABLE playback');
+    const { store } = player.content;
+    const release = fillDisk(store);
     player.run(30 * SECOND);
     expect(playing(player)).toBe(2);
-    expect(player.journal.loss().count).toBe(2);
+    expect(player.logged.filter((e) => e === 'insufficient-storage')).toEqual([
+      'insufficient-storage',
+    ]);
+    expect(store.problem('storage')?.code).toBe('insufficient-storage');
+    release();
+    player.run(SECOND);
+    expect(player.logged).toContain('storage-restored');
+    expect(player.journal.pending(10)).toMatchObject([
+      { outcome: 'completed', playedMs: 10_000 },
+      { outcome: 'completed', playedMs: 15_000 },
+    ]);
+    expect(player.journal.loss().count).toBe(0);
+  });
+
+  it('plays on when the database cannot be read', async () => {
+    const player = await start(playlist);
+    const { store } = player.content;
+    store.close();
+    player.run(30 * SECOND);
+    expect(playing(player)).toBe(2);
+    store.reopen();
+    player.run(SECOND);
+    expect(player.journal.pending(10)).toHaveLength(2);
+  });
+
+  it.each([
+    ['no played time', 10_000, 0],
+    ['half of the played time', 10_000, 5_000],
+    ['more time than has passed', 1_000, 10_000],
+  ])('rejects a completed play with %s', async (_, afterMs, playedMs) => {
+    const player = await start(playlist);
+    player.render = () => null;
+    player.connect();
+    const { playId } = player.media!;
+    player.run(afterMs);
+    const report = { playId, outcome: 'completed', playedMs } as const;
+    expect(player.player.outcome(report)).toBe(false);
+    expect(playing(player)).toBe(2);
+    const event = player.journal.pending(10).at(-1);
+    expect(event).toMatchObject({ eventId: playId, outcome: 'interrupted' });
+    expect(event?.playedMs).toBeLessThanOrEqual(afterMs + 500);
   });
 });
 
@@ -389,7 +431,7 @@ describe('damaged sets', () => {
     await player.restart();
     expect(player.state).toMatchObject({ notice: { title: 'Previous' } });
     expect(player.content.store.highestAccepted(BINDING)).toBe(2);
-    expect(player.content.store.problem()).toMatchObject({
+    expect(player.content.store.problem('content')).toMatchObject({
       code: 'damaged-set',
       generation: 2,
     });

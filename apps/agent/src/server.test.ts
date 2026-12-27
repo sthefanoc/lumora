@@ -36,7 +36,10 @@ beforeEach(async () => {
     connect: (connection) => connections.push(connection),
     disconnect: (connection) => calls.push(['disconnect', connection]),
     progress: (report) => calls.push(report),
-    outcome: (report) => calls.push(report),
+    outcome: (report) => {
+      calls.push(report);
+      return report.playedMs === 10_000;
+    },
     media: (digest) =>
       Promise.resolve(
         digest === file.asset.digest
@@ -256,6 +259,11 @@ describe('reports', () => {
   ])('rejects %s', async (_, value) => {
     expect((await post('/v1/progress', value)).status).toBe(400);
     expect(calls).toEqual([]);
+  });
+
+  it('answers an outcome that the player rejects with 400', async () => {
+    const implausible = { ...outcome, playedMs: 0 };
+    expect((await post('/v1/outcome', implausible)).status).toBe(400);
   });
 
   it('requires JSON as the content type', async () => {

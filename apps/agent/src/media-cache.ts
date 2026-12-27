@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { join } from 'node:path';
 import type { Asset } from '@lumora/contracts';
-import { fileSize, hasCode, listDirectory, type Disk } from './disk.ts';
+import { fileSize, listDirectory, type Disk } from './disk.ts';
 import { Rejection } from './rejection.ts';
 
 /** Supplies the bytes of an asset, or null when it does not have them. */
@@ -97,9 +97,6 @@ export class MediaCache {
       await this.#disk.write(staged, verified(chunks, asset));
     } catch (error) {
       await this.#disk.remove(staged);
-      if (hasCode(error, 'ENOSPC', 'EDQUOT')) {
-        throw new Rejection('insufficient-storage', 'The disk is full');
-      }
       throw error;
     }
     await this.#disk.rename(staged, this.path(asset.digest));

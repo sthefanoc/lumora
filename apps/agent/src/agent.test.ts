@@ -1,7 +1,15 @@
 import { execFile, spawn } from 'node:child_process';
-import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { createServer, type AddressInfo } from 'node:net';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it, onTestFinished } from 'vitest';
 import { displayStateSchema, type DisplayState } from '@lumora/contracts';
@@ -29,11 +37,12 @@ const main = fileURLToPath(new URL('./main.ts', import.meta.url));
 
 function writeConfig(changes: object = {}) {
   const directory = temporaryDirectory();
-  writeFileSync(join(directory, 'index.html'), '<!doctype html>');
+  mkdirSync(join(directory, 'renderer'));
+  writeFileSync(join(directory, 'renderer', 'index.html'), '<!doctype html>');
   const path = join(directory, 'config.json');
   const config = {
     dataDirectory: 'data',
-    rendererDirectory: '.',
+    rendererDirectory: 'renderer',
     port: 1,
     bindingId: BINDING,
     buildTime: '2026-01-01T00:00:00Z',
@@ -145,11 +154,103 @@ describe('a running agent', () => {
     writeFileSync(database, 'not a database '.repeat(1_000));
 
     const { agent, logged } = await run(config, environment);
-    expect(logged).toContain('storage-failed');
+    expect(logged).toContain('storage-damaged');
     const { value } = await statesOf(agent).next();
     expect(value).toMatchObject({ mode: 'slate', reason: 'no-valid-set' });
     // Nothing replaces the file, because the generation history was in it.
     expect(readFileSync(database, 'utf8')).toContain('not a database');
+  });
+});
+
+describe('storage faults at start', () => {
+  async function provision() {
+    const path = writeConfig();
+    const environment = fixtureEnvironment();
+    const load = (locale: 'en' | 'es' | 'pt-BR') =>
+      importManifest(
+        readConfig(path),
+        environment,
+        fixtureJws(locale),
+        directorySource(fixtureDirectory),
+      );
+    await load('es');
+    const database = join(readConfig(path).dataDirectory, 'agent.db');
+    return { path, environment, load, database };
+  }
+
+  it('plays although an open play cannot be closed yet', async () => {
+    const { path, environment, database } = await provision();
+    // What a power cut during a play leaves.
+    const other = new DatabaseSync(database);
+    other.exec(
+      "INSERT INTO playback VALUES ('open', 'binding', 'revision', 1, 0, NULL)",
+    );
+    other.exec('BEGIN IMMEDIATE');
+    const { agent, logged } = await run(path, environment);
+    const { value } = await statesOf(agent).next();
+    expect(value).toMatchObject({ mode: 'normal', locale: 'es' });
+    expect(logged).toContain('storage-busy');
+
+    other.exec('ROLLBACK');
+    await expect
+      .poll(() => logged, { timeout: 5_000 })
+      .toContain('storage-restored');
+    const open = 'SELECT count(*) AS n FROM playback WHERE outcome IS NULL';
+    expect(other.prepare(`${open} AND event_id = 'open'`).get()).toEqual({
+      n: 0,
+    });
+    other.close();
+  }, 15_000);
+
+  it('tries again while the database cannot be opened', async () => {
+    const { path, environment, database } = await provision();
+    const other = new DatabaseSync(database);
+    other.exec('PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE');
+    const { agent, logged } = await run(path, environment);
+    const { value } = await statesOf(agent).next();
+    expect(value).toMatchObject({ mode: 'slate' });
+    expect(logged).toContain('storage-busy');
+
+    other.close();
+    await expect
+      .poll(() => logged, { timeout: 5_000 })
+      .toContain('set-selected');
+    const { value: next } = await statesOf(agent).next();
+    expect(next).toMatchObject({ mode: 'normal', locale: 'es' });
+    const reader = new DatabaseSync(database);
+    expect(
+      reader.prepare("SELECT code FROM problem WHERE area = 'storage'").get(),
+    ).toEqual({ code: 'storage-busy' });
+    reader.close();
+  }, 15_000);
+
+  it.each([
+    ['deleted', (path: string) => rmSync(path)],
+    ['emptied', (path: string) => writeFileSync(path, '')],
+  ])('notices that the database was %s', async (_, damage) => {
+    const { path, environment, load, database } = await provision();
+    damage(database);
+    for (let start = 0; start < 2; start += 1) {
+      await expect(load('pt-BR')).rejects.toThrow(
+        expect.objectContaining({ code: 'history-lost' }),
+      );
+      const { agent, logged } = await run(path, environment);
+      expect(logged).toContain('history-lost');
+      const { value } = await statesOf(agent).next();
+      expect(value).toMatchObject({ mode: 'slate', reason: 'no-valid-set' });
+      await agent.stop();
+    }
+    // Support provisions the player again by removing the whole directory.
+    rmSync(readConfig(path).dataDirectory, { recursive: true });
+    await load('en');
+  });
+
+  it('notices it also before the first import', async () => {
+    const path = writeConfig();
+    const environment = fixtureEnvironment();
+    await (await run(path, environment)).agent.stop();
+    rmSync(join(readConfig(path).dataDirectory, 'agent.db'));
+    expect((await run(path, environment)).logged).toContain('history-lost');
   });
 });
 
@@ -185,6 +286,21 @@ describe('the command line', () => {
     expect(output).toMatch(/"event":"(rejected|activated)"/);
   });
 
+  it('reports a damaged database as a rejection', async () => {
+    const config = writeConfig();
+    const { dataDirectory } = readConfig(config);
+    mkdirSync(dataDirectory);
+    writeFileSync(join(dataDirectory, 'agent.db'), 'damaged '.repeat(1_000));
+    const { code, output } = await start(
+      'import',
+      ...['--config', config],
+      ...['--manifest', join(fixtureDirectory, 'en.jws')],
+      ...['--media', fixtureDirectory],
+    );
+    expect(code).toBe(1);
+    expect(output).toContain('"rejected","code":"storage-damaged"');
+  });
+
   it('runs until it is stopped', async () => {
     const port = await freePort();
     const agent = spawn(
@@ -210,6 +326,30 @@ describe('production configuration', () => {
     ['a private key', { manifestKeys: [{ ...fixtureKey, d: 'secret' }] }],
   ])('rejects %s', (_, changes) => {
     expect(() => readConfig(writeConfig(changes))).toThrow();
+  });
+
+  it.each([
+    ['the same directory', { dataDirectory: 'renderer' }],
+    ['data inside the renderer', { dataDirectory: 'renderer/new/data' }],
+    ['the renderer inside the data', { dataDirectory: '.' }],
+    ['a link to the renderer', { dataDirectory: 'link/data' }],
+  ])('rejects %s', (_, changes) => {
+    const path = writeConfig(changes);
+    symlinkSync('renderer', join(path, '..', 'link'));
+    expect(() => readConfig(path)).toThrow('separate');
+  });
+
+  it('rejects a configuration that the page could read', () => {
+    const path = writeConfig({
+      rendererDirectory: '.',
+      dataDirectory: '../data',
+    });
+    expect(() => readConfig(path)).toThrow('separate');
+  });
+
+  it('accepts directories whose names share a prefix', () => {
+    const path = writeConfig({ dataDirectory: 'renderer-data' });
+    expect(() => readConfig(path)).not.toThrow();
   });
 
   it('cannot reach test code or the environment', () => {

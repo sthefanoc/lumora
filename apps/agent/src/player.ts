@@ -19,12 +19,17 @@ import { TrustedClock, type ClockSource } from './clock.ts';
 import { Journal } from './journal.ts';
 import { messageOf, type Log } from './log.ts';
 import type { VerifiedManifest } from './manifest.ts';
+import { storageCodeOf } from './storage-error.ts';
+import type { Store } from './store.ts';
 
 /** A renderer without any report for this long is at fault, not the file. */
 const RENDERER_SILENCE_MS = 10_000;
 /** Media that failed is left out this long, so it cannot fail in a loop. */
 const FAILED_MEDIA_MS = 60_000;
 const PRUNE_INTERVAL_MS = 60 * 60 * 1_000;
+const REOPEN_INTERVAL_MS = 10_000;
+/** Time that a report may be ahead of the agent's own measurement. */
+const REPORT_TOLERANCE_MS = 500;
 
 /** The newest `/v1/state` response. */
 export interface Connection {
@@ -37,7 +42,8 @@ export interface Playback {
   connect(connection: Connection): void;
   disconnect(connection: Connection): void;
   progress(report: ProgressReport): void;
-  outcome(report: OutcomeReport): void;
+  /** Returns false when the report cannot be true. */
+  outcome(report: OutcomeReport): boolean;
   /** A verified file of the active set. */
   media(digest: string): Promise<{ path: string; asset: Asset } | null>;
 }
@@ -94,6 +100,10 @@ export class Player implements Playback {
   readonly #failed = new Map<string, number>();
   #progressAtMs = -Infinity;
   #prunedAtMs = -Infinity;
+  #reopenedAtMs: number;
+  #storageCode: string | null = null;
+  /** For a slate without a set. */
+  #venue: ReturnType<Store['venue']>;
 
   /** Call `load` before the first `step`. */
   constructor(options: PlayerOptions) {
@@ -102,15 +112,16 @@ export class Player implements Playback {
     this.#content = options.content;
     // Damage to its files is found later, but the time it was issued counts.
     this.#set = readSet(options.content, 'active');
+    this.#venue = store.venue();
+    this.#reopenedAtMs = options.clock.monotonicMs();
     this.#clock = new TrustedClock(
       options.clock,
       {
         clock: () => store.clock(),
-        saveClock: (record) => {
-          this.#attempt('clock-not-saved', () => store.saveClock(record));
-        },
+        saveClock: (record) => this.#attempt(() => store.saveClock(record)),
       },
       () => earliestTime(options.buildTimeMs, this.#set),
+      options.log,
     );
   }
 
@@ -137,6 +148,7 @@ export class Player implements Playback {
       generation: set?.payload.generation ?? null,
     });
     this.#set = set;
+    this.#venue = this.#content.store.venue();
     this.#activationCount = count;
     if (set) void this.#verifyAll(set);
   }
@@ -144,9 +156,21 @@ export class Player implements Playback {
   /** Compares the clocks, applies what is due and sends the state. */
   step(): void {
     this.#clock.tick();
-    this.#reload();
+    this.#restoreStorage();
+    this.#attempt(() => {
+      this.#reload();
+    });
     this.#prune();
     this.#update();
+  }
+
+  /** Tries to save what is in memory before the agent stops. */
+  stop(): void {
+    const { journal, log } = this.#options;
+    this.#restoreStorage();
+    if (journal.needsFlush) {
+      log('events-lost', { count: journal.unsavedCount });
+    }
   }
 
   connect(connection: Connection): void {
@@ -169,17 +193,24 @@ export class Player implements Playback {
     const play = playId === null ? undefined : this.#plays.get(playId);
     if (!play) return;
     this.#report(play, playedMs);
-    this.#attempt('event-not-saved', () => {
+    this.#attempt(() => {
       this.#options.journal.update(this.#eventOf(play));
     });
   }
 
-  outcome({ playId, outcome, playedMs }: OutcomeReport): void {
+  outcome({ playId, outcome, playedMs }: OutcomeReport): boolean {
     const play = this.#plays.get(playId);
-    if (!play) return;
+    if (!play) return true;
     this.#report(play, playedMs);
-    this.#finish(play, outcome);
+    // Both the report and the agent's own measurement must cover the item.
+    // Otherwise the play still ends, but it does not count as complete.
+    const isPlausible =
+      outcome !== 'completed' ||
+      (playedMs === play.item.durationMs && play.playedMs === playedMs);
+    if (!isPlausible) this.#options.log('implausible-outcome', { playedMs });
+    this.#finish(play, isPlausible ? outcome : 'interrupted');
     this.#update();
+    return isPlausible;
   }
 
   async media(digest: string): Promise<{ path: string; asset: Asset } | null> {
@@ -273,7 +304,7 @@ export class Player implements Playback {
       return createSlate(
         nowMs === null ? 'untrusted-time' : 'no-valid-set',
         nowMs ?? this.#options.clock.wallMs(),
-        this.#set?.payload ?? this.#content.store.venue(),
+        this.#set?.payload ?? this.#venue,
       );
     }
     const { state, play } = this.#options.schedule(
@@ -322,7 +353,7 @@ export class Player implements Playback {
     };
     const opened = this.#open;
     this.#plays.set(play.playId, opened);
-    this.#attempt('event-not-saved', () => {
+    this.#attempt(() => {
       this.#options.journal.update(this.#eventOf(opened));
     });
   }
@@ -342,7 +373,12 @@ export class Player implements Playback {
 
   /** The first report fixes the start. Played time never decreases. */
   #report(play: Play, playedMs: number): void {
-    const shownMs = Math.min(playedMs, play.item.durationMs);
+    const elapsedMs = Math.floor(this.#monotonicMs() - play.sentAtMs);
+    const shownMs = Math.min(
+      playedMs,
+      play.item.durationMs,
+      elapsedMs + REPORT_TOLERANCE_MS,
+    );
     if (!play.reported) {
       play.reported = true;
       play.startedMs =
@@ -361,9 +397,9 @@ export class Player implements Playback {
       this.#failed.set(play.item.revisionId, this.#monotonicMs());
       this.#options.log('media-failed', { revisionId: play.item.revisionId });
     }
-    if (!this.#options.journal.finish({ ...this.#eventOf(play), outcome })) {
-      this.#options.log('event-lost');
-    }
+    this.#attempt(() => {
+      this.#options.journal.finish({ ...this.#eventOf(play), outcome });
+    });
   }
 
   #eventOf(play: Play) {
@@ -388,7 +424,7 @@ export class Player implements Playback {
     const atMs = this.#monotonicMs();
     if (nowMs === null || atMs - this.#prunedAtMs < PRUNE_INTERVAL_MS) return;
     this.#prunedAtMs = atMs;
-    this.#attempt('events-not-pruned', () => {
+    this.#attempt(() => {
       this.#options.journal.prune(nowMs);
     });
   }
@@ -396,12 +432,10 @@ export class Player implements Playback {
   #reportProblem(code: string, set: VerifiedManifest | null): void {
     const generation = set?.payload.generation ?? null;
     this.#options.log(code, { generation });
-    this.#attempt('problem-not-saved', () => {
-      this.#content.store.reportProblem({
-        code,
-        generation,
-        atMs: this.#clock.now(),
-      });
+    this.#content.store.reportProblem('content', {
+      code,
+      generation,
+      atMs: this.#clock.now(),
     });
   }
 
@@ -409,12 +443,46 @@ export class Player implements Playback {
     return this.#options.clock.monotonicMs();
   }
 
-  /** A full or failing disk must not stop playback. */
-  #attempt(event: string, write: () => void): void {
+  /** Writes what is still in memory, first with a new connection if needed. */
+  #restoreStorage(): void {
+    const { store } = this.#content;
+    const { journal } = this.#options;
+    const atMs = this.#monotonicMs();
+    if (store.isLimited && atMs - this.#reopenedAtMs >= REOPEN_INTERVAL_MS) {
+      this.#reopenedAtMs = atMs;
+      this.#attempt(() => {
+        store.reopen();
+      });
+    }
+    this.#attempt(() => {
+      journal.flush();
+      store.saveProblems();
+      if (this.#storageCode !== null) this.#options.log('storage-restored');
+      this.#storageCode = null;
+    });
+  }
+
+  /**
+   * Runs storage work that playback does not depend on. A failure is recorded
+   * once with its code and the work is tried again later.
+   */
+  #attempt(work: () => void): boolean {
     try {
-      write();
+      work();
+      return true;
     } catch (error) {
-      this.#options.log(event, { message: messageOf(error) });
+      const code = storageCodeOf(error) ?? 'storage-unavailable';
+      if (code !== this.#storageCode) {
+        this.#storageCode = code;
+        this.#options.log(code, { message: messageOf(error) });
+        this.#content.store.reportProblem('storage', {
+          code,
+          generation: null,
+          // The clock itself saves its first record while it is constructed.
+          atMs: this.#clock?.now() ?? null,
+        });
+      }
+      return false;
     }
   }
 }

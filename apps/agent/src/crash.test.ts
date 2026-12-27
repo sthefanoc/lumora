@@ -163,7 +163,7 @@ beforeAll(async () => {
     join(root, 'device', 'config.json'),
     JSON.stringify({
       dataDirectory: 'data',
-      rendererDirectory: '.',
+      rendererDirectory: 'renderer',
       port: 1,
       bindingId: BINDING,
       buildTime: '2027-01-01T00:00:00Z',

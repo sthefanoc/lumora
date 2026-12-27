@@ -14,9 +14,11 @@ import { pinKeys } from './manifest.ts';
 import type { RejectionCode } from './rejection.ts';
 import {
   BINDING,
+  fillDisk,
   fixtureDirectory,
   fixtureJws,
   fixtureKey,
+  fullDiskError,
   manifestWith,
   mediaItem,
   memorySource,
@@ -163,7 +165,7 @@ describe('validity', () => {
         activateManifest(content, manifestWith(change), source, now),
       ).rejects.toThrow(rejection(code));
       expect(content.store.highestAccepted(BINDING)).toBeNull();
-      expect(content.store.problem()?.code).toBe(code);
+      expect(content.store.problem('content')?.code).toBe(code);
     },
   );
 
@@ -199,13 +201,13 @@ describe('media faults', () => {
     expect(generation(content, 'active')).toBe(1);
     expect(cached(content)).toEqual(digests(two));
     expect(readdirSync(join(content.directory, 'staging'))).toEqual([]);
-    expect(content.store.problem()).toEqual({
+    expect(content.store.problem('content')).toEqual({
       code: 'corrupt-asset',
       generation: 2,
       atMs: NOW,
     });
     await activate(content, manifest(3, one));
-    expect(content.store.problem()).toBeNull();
+    expect(content.store.problem('content')).toBeNull();
   });
 
   it('reports a disk that fills up during staging', async () => {
@@ -222,7 +224,7 @@ describe('media faults', () => {
       rejection('insufficient-storage'),
     );
     expect(generation(content, 'active')).toBe(1);
-    expect(content.store.problem()?.code).toBe('insufficient-storage');
+    expect(content.store.problem('content')?.code).toBe('insufficient-storage');
     expect(readdirSync(join(content.directory, 'staging'))).toEqual([]);
   });
 
@@ -303,7 +305,7 @@ describe('disk reserve', () => {
     );
     expect(generation(content, 'active')).toBe(2);
     expect(cached(content)).toEqual(digests(one, two));
-    expect(content.store.problem()).toMatchObject({
+    expect(content.store.problem('content')).toMatchObject({
       code: 'insufficient-storage',
       generation: 3,
     });
@@ -314,6 +316,62 @@ describe('disk reserve', () => {
     await activate(content, manifest(1, one));
     await activate(content, manifest(2, one));
     expect(generation(content, 'active')).toBe(2);
+  });
+});
+
+describe('storage failures', () => {
+  it('rejects and records a full disk at any commit', async () => {
+    const content = openTestContent(temporaryDirectory());
+    await activate(content, manifest(1));
+    const { store } = content;
+    for (const step of ['accept', 'activate'] as const) {
+      const original = store[step].bind(store) as () => void;
+      store[step] = () => {
+        throw fullDiskError();
+      };
+      await expect(activate(content, manifest(2, one))).rejects.toThrow(
+        rejection('insufficient-storage'),
+      );
+      store[step] = original;
+      expect(generation(content, 'active')).toBe(1);
+      expect(store.problem('content')).toMatchObject({
+        code: 'insufficient-storage',
+        generation: 2,
+      });
+    }
+    await activate(content, manifest(2, one));
+    expect(store.problem('content')).toBeNull();
+  });
+
+  it('keeps a problem in memory until it can be written', async () => {
+    const directory = temporaryDirectory();
+    const content = openTestContent(directory);
+    await activate(content, manifest(1));
+    const release = fillDisk(content.store);
+    await expect(activate(content, manifest(2))).rejects.toThrow(
+      rejection('insufficient-storage'),
+    );
+    release();
+    expect(openTestContent(directory).store.problem('content')).toBeNull();
+    content.store.saveProblems();
+    expect(openTestContent(directory).store.problem('content')).toMatchObject({
+      code: 'insufficient-storage',
+    });
+  });
+
+  it('repairs a damaged import lock', async () => {
+    const content = openTestContent(temporaryDirectory());
+    writeFileSync(join(content.directory, 'import.lock'), 'x'.repeat(8_192));
+    await activate(content, manifest(1));
+    expect(generation(content, 'active')).toBe(1);
+  });
+
+  it('does not call another lock failure busy', async () => {
+    const content = openTestContent(temporaryDirectory());
+    mkdirSync(join(content.directory, 'import.lock'));
+    await expect(activate(content, manifest(1))).rejects.toThrow(
+      rejection('storage-unavailable'),
+    );
   });
 });
 
