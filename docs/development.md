@@ -46,6 +46,7 @@ Browser tests are named `*.browser.spec.ts`. Vitest excludes them, and the packa
 | `@lumora/i18n` | Translations by area, and formatting of dates, numbers and currencies. A test rejects missing keys, plural forms and differing placeholders. |
 | `@lumora/display` | The `portrait-v1` template as a React component. `@lumora/display/text` has the text overflow check without React, for the API. |
 | `@lumora/renderer` | The page that the agent serves on the device. `pnpm --filter @lumora/renderer build` writes it to `apps/renderer/dist`. |
+| `@lumora/agent` | The offline player. Its [guide](player-agent.md) covers commands, configuration and storage. |
 
 The browser tests of the renderer use a small fake agent and synthetic media. Neither is part of a build.
 

@@ -101,6 +101,8 @@ The agent decides what plays and when a play is over. The renderer plays the med
 - If no outcome arrives within `durationMs` plus 5 seconds of the first state with the `playId`, the agent ends the play itself with the last reported `playedMs`, or 0, and sends the next item. This covers a stalled page and a lost outcome. It records `failed`, or `interrupted` if no progress report of any kind arrived in the last 10 seconds, because the renderer is then at fault and not the file.
 - The actual start is the time the first report for the play arrived, progress or outcome, less its `playedMs`. Without any report it is the time the agent first sent the `playId`.
 - Only the newest state connection counts. When one opens, the agent closes the previous one, records an open play as interrupted at its last reported `playedMs`, and starts the next item with a new `playId`. It starts no play without a connection.
+- It leaves media that failed out of the sequence for one minute.
+- It rejects a `completed` outcome with 400 when `playedMs` is not `durationMs` or is more than 500 ms longer than the time since it sent the play. It records that play as `interrupted` and continues with the next item.
 
 ## Progress
 
