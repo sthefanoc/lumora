@@ -1,0 +1,90 @@
+# Background worker
+
+The worker turns uploads into files that players can show, and removes files that nobody needs. This page covers the upload route, the worker's host requirements, its queue and its limits. [Decision 0013](decisions/0013-upload-processing-and-digests.md) defines the limits. [API and database](api.md) covers the routes' general rules.
+
+## Upload
+
+1. The console sends the type, length and SHA-256 digest of the source file and the end of its usage rights to POST `/v1/assets`. The answer has the asset and an `upload` with `method`, `url`, `headers` and `expiresAt`.
+2. The browser sends the file to that URL with exactly those headers. Storage refuses another length, digest, type, key or method, and any request after 15 minutes.
+3. POST `/v1/assets/{id}/complete` starts processing. It answers 409 `upload_incomplete` when storage does not have the file yet. Repeating it returns the current state and starts nothing.
+4. GET `/v1/assets/{id}` shows `processing`, then `ready` or `failed` with a `failureCode`.
+
+Only administrators can upload for now. They and operators with a grant can read assets. The assets of a published notice or campaign become visible to editors with the publishing routes.
+
+`publishable` is true for a ready asset whose rights have not ended. Everything that uses an asset must call `isPublishable` from `@lumora/db` at that moment, because rights can end after processing. A ready or failed asset never changes. A corrected file or date is a new asset.
+
+| `failureCode` | Meaning |
+| --- | --- |
+| `source_mismatch` | Storage has no file, or one with another length or digest |
+| `type_mismatch` | The content is not of the announced type |
+| `malformed_media` | The file is damaged |
+| `unsupported_media` | A codec other than H.264 or HEVC, high dynamic range, or no picture |
+| `dimensions_out_of_range` | Above the limits, or less than 16 pixels wide or high |
+| `multiple_frames` | An animated PNG |
+| `frame_rate_too_high`, `duration_too_long` | Above 60 frames per second or 30 seconds |
+| `processing_limit_exceeded` | Processing reached its limit of time, memory or output |
+| `rights_expired` | The rights ended before processing did |
+| `processing_failed` | Five attempts ended without a result |
+| `upload_expired` | The upload was not completed within 24 hours |
+
+## Result
+
+| Source | Result |
+| --- | --- |
+| JPEG | JPEG of at most 1920 pixels per side |
+| PNG | PNG of at most 1920 pixels per side, with transparency |
+| MP4 | Silent H.264 High 4.1 MP4, yuv420p, at most 1920 × 1080 or 1080 × 1920 and 30 frames per second |
+
+The worker decodes the source and encodes a new file. Metadata, sound, captions, further tracks and appended data are lost, including a second picture behind a JPEG. Pictures are turned upright and never enlarged. Stills have a duration of 10 seconds.
+
+Uploads are under `quarantine/{organization}/{asset}` in the bucket, results under `media/{organization}/{asset}/{digest}`. Each asset has its own file, also when another asset has the same digest. A device can still download a digest once.
+
+## Host requirements
+
+These apply to a deployment, to CI and to local development:
+
+- Linux with `/usr/bin/ffmpeg` and `/usr/bin/ffprobe` 6.1 or later, `/usr/bin/bwrap` 0.8 or later and `/usr/bin/prlimit`. On Ubuntu 24.04: `sudo apt-get install ffmpeg bubblewrap`.
+- Permission for bubblewrap to create user namespaces. Ubuntu 24.04 restricts them, so install the AppArmor profile, which allows them for `/usr/bin/bwrap` only:
+
+```sh
+sudo install -m 644 deploy/worker/bwrap.apparmor /etc/apparmor.d/lumora-bwrap
+sudo apparmor_parser --replace /etc/apparmor.d/lumora-bwrap
+```
+
+- A user other than root. The worker refuses root outside development.
+- A temporary directory with at least 1 GiB free, and 2 GiB of memory for each worker process. In a container, also set these as limits of the container. Container runtimes often forbid user namespaces, so test the image with its final security profile.
+
+Do not turn off the restriction of user namespaces for the whole system. The worker tries the sandbox when it starts and ends with an error when it does not work. There is no way to process media without it, in any environment. On another operating system, run the worker and its tests in a Linux virtual machine.
+
+## Isolation
+
+Uploads are hostile input. The worker itself reads only their first bytes and their digest. `ffprobe` and `ffmpeg` run without a shell in a bubblewrap sandbox:
+
+- New user, network, process, mount and other namespaces, with no network, no capabilities and an unprivileged user.
+- No environment variables, so no credentials. Only system libraries, the source as a read-only file and one output file are visible.
+- 1 GiB of private memory and 2 GiB of address space for each process, 110 MiB of output and 10 minutes for all steps. The kernel ends the tools when the worker ends.
+- A fixed demuxer for the announced type and only the decoders it needs. The `file` protocol is the only one, so playlists and references inside a file lead nowhere.
+
+Each job has a private temporary directory that is deleted when the job ends. A start removes directories older than one hour, which a crash can leave behind.
+
+## Queue
+
+Jobs are rows in PostgreSQL. `app.claim_job` leases one due job for two minutes, and the worker renews the lease every 30 seconds. The worker's role sees no organization until it has claimed a job. Inside `withJob`, the database derives the organization from the lease in every statement and locks the job. A worker that has lost its lease can therefore store nothing. Any number of workers can run at the same time.
+
+- A failed attempt is repeated after 30 seconds, then after twice as long each time. A crash counts as an attempt once the lease has ended. After five attempts the job is given up.
+- SIGTERM stops the current conversion and returns the job without counting the attempt.
+- A clean-up job runs 24 hours after the start of each upload. It ends uploads that nobody completed and deletes the source and all files that the asset does not refer to. It never deletes the file of a ready asset.
+
+To add a kind of job, extend the `jobs_kind` check and `JobKind`, write a `Handler` and add it to `apps/worker/src/main.ts`.
+
+## Configuration
+
+| Variable | Value |
+| --- | --- |
+| `LUMORA_ENV` | `development`, `staging` or `production` |
+| `DATABASE_URL` | PostgreSQL URL of a login role that is a member of `lumora_worker` and not of `lumora_api` |
+| `STORAGE_*` | The [storage variables](api.md#configuration) of the API |
+
+`pnpm --filter @lumora/worker build` writes `apps/worker/dist/main.js`. The log is JSON on standard output. It has identifiers, codes and durations, but no file content, URLs or output of the media tools.
+
+Give the API and the worker separate storage credentials where the provider allows it. The API needs to read and write objects under `quarantine/`. The worker needs to read, write and delete objects and list the bucket. The bucket stays private and needs a CORS rule that lets the console's origin send PUT requests with `Content-Type` and `x-amz-checksum-sha256`.

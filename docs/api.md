@@ -1,6 +1,6 @@
 # API and database
 
-This page covers the running API: configuration, errors, access rules and the database. The [device API](device-api.md) has its own page. The [architecture](architecture.md#http-interface) lists the routes and [decision 0007](decisions/0007-human-sessions-and-tenant-access.md) defines the access model. [Development](development.md#development-services) explains how to start it locally.
+This page covers the running API: configuration, errors, access rules and the database. The [device API](device-api.md) and [uploads](worker.md) have their own pages. The [architecture](architecture.md#http-interface) lists the routes and [decision 0007](decisions/0007-human-sessions-and-tenant-access.md) defines the access model. [Development](development.md#development-services) explains how to start it locally.
 
 ## Configuration
 
@@ -14,6 +14,10 @@ The API reads environment variables at start and refuses an invalid configuratio
 | `OIDC_AUDIENCE` | Audience of access tokens for this API. It must differ from the console's client ID, so that an ID token is not accepted. |
 | `OIDC_MFA_ACR_VALUES`, `OIDC_MFA_AMR_VALUES` | Comma-separated values of the `acr` or `amr` claim that prove MFA. At least one is required. |
 | `CONSOLE_URL` | Base URL for invitation links |
+| `STORAGE_ENDPOINT` | Base URL of the S3-compatible storage. Browsers must reach it, because upload URLs point to it. |
+| `STORAGE_BUCKET` | Name of the private bucket |
+| `STORAGE_REGION` | Region for signatures, `us-east-1` by default |
+| `STORAGE_ACCESS_KEY_ID`, `STORAGE_SECRET_ACCESS_KEY` | Credentials for the bucket |
 | `HOST`, `PORT` | Listening address, `0.0.0.0` and `8080` by default |
 | `TRUSTED_PROXIES` | Comma-separated addresses or CIDR networks of the proxies in front of the API. Empty by default. |
 | `RATE_LIMIT_CLAIMS` | Pairing claims per minute and source address, 10 by default |
@@ -23,7 +27,7 @@ The API reads environment variables at start and refuses an invalid configuratio
 | `RATE_LIMIT_HEARTBEATS` | Heartbeats per minute and binding, 10 by default |
 | `RATE_LIMIT_FAILED_SIGN_INS` | Failed sign-ins of people per minute and source address, 30 by default |
 
-- The test issuer signs in anyone, so only `development` can use it. Staging and production need HTTPS and a public host name for the issuer and console. Development accepts loopback addresses only, including its own.
+- The test issuer signs in anyone, so only `development` can use it. Staging and production need HTTPS and a public host name for the issuer, console and storage. Development accepts loopback addresses only, including its own.
 - The API refuses to start as a superuser, as the owner of the tables or as another role that could bypass row policies.
 - The API speaks HTTP. Terminate HTTPS in front of it.
 - `pnpm --filter @lumora/api build` writes one file, `apps/api/dist/main.js`, which needs only Node.js.
@@ -54,7 +58,7 @@ An exceeded limit answers 429 with `rate_limited` and the seconds to wait in `Re
 - PATCH and DELETE of a venue, screen or group need the `ETag` of the last answer in `If-Match`.
 - Lists take `limit`, from 1 to 100, and `cursor`. `nextCursor` is `null` on the last page.
 - GET `/v1/audit-events` filters by `action`, `actorId`, `targetId`, `from` (inclusive) and `to` (exclusive), newest first. `format=csv` returns the same page as CSV, with the next cursor in `X-Next-Cursor`.
-- A `logoDigest` must be `null` until the asset pipeline exists. A screen must be `portrait` until the landscape template exists.
+- A `logoDigest` must be `null` until logos are available. A screen must be `portrait` until the landscape template exists.
 
 An error has a stable `code`, `fieldErrors` with a `path` and `code` each, and the `requestId` that the log also uses. Clients translate the codes.
 
@@ -64,16 +68,16 @@ An error has a stable `code`, `fieldErrors` with a `path` and `code` each, and t
 | 401 | `invalid_token`, `binding_revoked` |
 | 403 | `forbidden`, `mfa_required`, `binding_pending` |
 | 404 | `not_found`, `manifest_not_available` |
-| 409 | `already_member`, `binding_not_pending`, `invitation_not_expired`, `last_administrator`, `organization_has_member`, `public_key_in_use` |
+| 409 | `already_member`, `binding_not_pending`, `invitation_not_expired`, `last_administrator`, `organization_has_member`, `public_key_in_use`, `upload_incomplete` |
 | 412 | `version_mismatch` |
 | 413, 415 | `payload_too_large`, `unsupported_media_type` |
 | 422 | `invalid_request`, `organization_required` |
 | 428 | `if_match_required` |
 | 429 | `rate_limited` |
 | 500 | `internal_error` |
-| 503 | `identity_provider_unavailable` |
+| 503 | `identity_provider_unavailable`, `storage_unavailable` |
 
-The field codes are `required`, `invalid_value`, `too_short`, `too_long`, `unknown_field`, `duplicate_value`, `control_character_not_allowed`, `must_be_future`, `exceeds_24_hours`, `administrator_has_all_venues`, `orientation_not_available`, `reference_not_found`, `fingerprint_mismatch` and `binding_mismatch`. Both lists are defined in `apps/api/src/errors.ts`.
+The field codes are `required`, `invalid_value`, `too_short`, `too_long`, `unknown_field`, `duplicate_value`, `control_character_not_allowed`, `must_be_future`, `exceeds_24_hours`, `exceeds_100_mib`, `administrator_has_all_venues`, `orientation_not_available`, `reference_not_found`, `fingerprint_mismatch` and `binding_mismatch`. Both lists are defined in `apps/api/src/errors.ts`.
 
 ## Logs and audit history
 
@@ -89,6 +93,7 @@ The field codes are `required`, `invalid_value`, `too_short`, `too_long`, `unkno
 | --- | --- |
 | Schema owner | Runs migrations and the operator command. Needs `CREATEROLE` for the first migration. Not a superuser. |
 | `lumora_api` | Group role with the rights of the API. It cannot sign in. Create a login role for each environment and add it: `CREATE ROLE api_login LOGIN PASSWORD '…' IN ROLE lumora_api`. |
+| `lumora_worker` | Group role with the rights of the [worker](worker.md#queue). It also needs its own login role, which must not be a member of `lumora_api`. |
 | `lumora_functions` | Owns the restricted functions and cannot sign in. Never add a member other than the schema owner. |
 
 - Row policies are forced, so they also apply to the schema owner. Use the same owner for every migration, because its few policies name it.
