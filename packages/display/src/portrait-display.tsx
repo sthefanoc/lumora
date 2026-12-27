@@ -15,6 +15,7 @@ import { useMemo, useState, type ReactNode } from 'react';
 import {
   layoutNotice,
   layoutPriorityNotice,
+  PRIORITY_FOOTER_HEIGHT,
   type NoticeLayout,
   type NoticeText,
 } from './notice.ts';
@@ -27,7 +28,7 @@ import {
   type Page,
   type PlayerTranslator,
 } from './pages.ts';
-import { CONTENT_WIDTH, REGIONS } from './template.ts';
+import { CONTENT_WIDTH, insideInset, REGIONS } from './template.ts';
 
 /** `sequence` belongs to the loopback transport, so a preview has none. */
 export type VisibleState =
@@ -99,13 +100,7 @@ function PriorityNotice({ state }: { state: Omit<PriorityState, 'sequence'> }) {
       </p>
       <NoticeLines layout={layout} />
       <p className="priority-venue">
-        {breakIntoLines(
-          state.branding.name,
-          { width: CONTENT_WIDTH, lines: 2 },
-          { size: 48, weight: 400 },
-        ).map(({ text }, index) => (
-          <TextLine key={index} text={text} size={48} lineHeight={60} />
-        ))}
+        <NameLines name={state.branding.name} sizes={FOOTER_SIZES} />
       </p>
     </main>
   );
@@ -125,9 +120,11 @@ function NormalLayout(
   );
   const select = (...names: FeedItem['feed'][]) =>
     feeds.filter(({ feed }) => names.includes(feed));
+  const pagesOf = (selected: FeedItem[], lines: number) =>
+    feedPages(selected, { width: CONTENT_WIDTH, lines }, format, translate);
   const weather = select('weather');
-  const headlines = select('headlines');
-  const quotes = select('fx', 'equities', 'indices');
+  const headlines = pagesOf(select('headlines'), 4);
+  const quotes = pagesOf(select('fx', 'equities', 'indices'), 3);
 
   // An absent region gives its height to the notice.
   const noticeHeight =
@@ -163,34 +160,12 @@ function NormalLayout(
           className="region headlines"
           style={{ height: REGIONS.headlines }}
         >
-          <PageLines
-            page={pageAt(
-              feedPages(
-                headlines,
-                { width: CONTENT_WIDTH, lines: 4 },
-                format,
-                translate,
-              ),
-              instant,
-            )}
-            lineHeight={51}
-          />
+          <PageLines page={pageAt(headlines, instant)} lineHeight={51} />
         </section>
       )}
       {quotes.length > 0 && (
         <section className="region quotes" style={{ height: REGIONS.quotes }}>
-          <PageLines
-            page={pageAt(
-              feedPages(
-                quotes,
-                { width: CONTENT_WIDTH, lines: 3 },
-                format,
-                translate,
-              ),
-              instant,
-            )}
-            lineHeight={46}
-          />
+          <PageLines page={pageAt(quotes, instant)} lineHeight={46} />
         </section>
       )}
     </main>
@@ -268,6 +243,50 @@ function NoticeLines({ layout }: { layout: NoticeLayout }) {
   );
 }
 
+interface NameSizes {
+  weight: Line['weight'];
+  height: number;
+  /** Size and line height, from large to small. The last one always fits. */
+  steps: [number, number][];
+}
+
+/** Fits the notice region, which is the smaller one, also without expansion. */
+const BRANDING_SIZES: NameSizes = {
+  weight: 700,
+  height: insideInset(REGIONS.notice),
+  steps: [
+    [72, 88],
+    [56, 68],
+    [40, 50],
+  ],
+};
+
+const FOOTER_SIZES: NameSizes = {
+  weight: 400,
+  height: PRIORITY_FOOTER_HEIGHT,
+  steps: [
+    [48, 60],
+    [40, 46],
+  ],
+};
+
+/** A venue name at the largest size that fits. */
+function NameLines({ name, sizes }: { name: string; sizes: NameSizes }) {
+  const layouts = sizes.steps.map(([size, lineHeight]) => ({
+    lineHeight,
+    lines: breakIntoLines(
+      name,
+      { width: CONTENT_WIDTH, lines: Math.floor(sizes.height / lineHeight) },
+      { size, weight: sizes.weight },
+    ),
+  }));
+  const layout =
+    layouts.find(
+      ({ lines, lineHeight }) => lines.length * lineHeight <= sizes.height,
+    ) ?? layouts.at(-1)!;
+  return <PageLines page={layout.lines} lineHeight={layout.lineHeight} />;
+}
+
 /** The logo, or the venue name when there is none or it does not load. */
 function Branding({
   name,
@@ -288,13 +307,7 @@ function Branding({
           onError={() => setFailed(logoDigest)}
         />
       ) : (
-        breakIntoLines(
-          name,
-          { width: CONTENT_WIDTH, lines: 4 },
-          { size: 72, weight: 700 },
-        ).map((line, index) => (
-          <TextLine key={index} {...line} lineHeight={88} />
-        ))
+        <NameLines name={name} sizes={BRANDING_SIZES} />
       )}
     </div>
   );

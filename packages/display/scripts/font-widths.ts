@@ -11,7 +11,7 @@ export function readFontWidths(
   weight: (typeof FONT_WEIGHTS)[number],
 ): Record<number, string> {
   const characters = new Map<number, number>();
-  for (const subset of ['latin', 'latin-ext']) {
+  for (const subset of ['latin-ext', 'latin']) {
     const font = openSync(
       fileURLToPath(
         import.meta.resolve(
@@ -21,6 +21,8 @@ export function readFontWidths(
     );
     if (!('characterSet' in font)) throw new Error('Expected a single font');
     for (const character of font.characterSet) {
+      // The style sheet prefers the first file as well.
+      if (characters.has(character)) continue;
       const { advanceWidth } = font.glyphForCodePoint(character);
       characters.set(
         character,
