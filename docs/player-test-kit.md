@@ -45,7 +45,7 @@ Use the [lab inventory](field/lab-inventory.md) and a device set up as in the [o
 
    The command prints the end of the lease, or of the notice for `expiry`. The cases are `t01`, `t02`, `t03`, `expiry`, `decode` and `quotes`.
 
-4. Copy the directory to the device with `scp`, into `/home/<user>/kit`, and make it readable: `chmod -R a+rX /home/<user>`.
+4. On a fresh lab device, create a dedicated directory for synthetic schedules with `sudo install -d -o "$USER" -g lumora-agent -m 2750 /srv/lumora-kit`. The setgid bit makes new files inherit the agent group. With `scp`, copy only the generated case directory there, for example as `/srv/lumora-kit/t01`. Never copy the private key or change permissions on the operator’s home. After each copy run `chmod -R g+rX,o-rwx /srv/lumora-kit` on the device. Import with `sudo lumora-import /srv/lumora-kit/t01`, substituting the required case directory.
 5. Prepare the [serial console](player-operations.md#log-in-without-a-network). The runs without a network need it for every command.
 6. Start a [result sheet](#result-sheet).
 
@@ -132,18 +132,18 @@ Use the lab spare. Import `t03/base`. Its notice has no "+" at the end of the ti
 1. Four times for each stage `download`, `rename` and `commit`, each time with the next `staged` directory:
 
    ```sh
-   sudo runuser -u lumora-agent -- /opt/lumora/bin/node kit/t03/interrupt.mjs download kit/t03/staged-001
+   sudo runuser -u lumora-agent -- /opt/lumora/bin/node /srv/lumora-kit/t03/interrupt.mjs download /srv/lumora-kit/t03/staged-001
    ```
 
    Cut the power at the outlet when the message asks for it. Start again. The notice without "+" must be on screen with the still, never the slate. Record the files in staging from the report.
 
-2. Five times start `for d in kit/t03/rapid-*; do sudo lumora-import "$d"; done` and cut the power at any moment. Either notice is right, a slate is not. Commits take milliseconds, so this is the way to hit one. Import later directories in the next round.
+2. Five times start `for d in /srv/lumora-kit/t03/rapid-*; do sudo lumora-import "$d"; done` and cut the power at any moment. Either notice is right, a slate is not. Commits take milliseconds, so this is the way to hit one. Import later directories in the next round.
 3. Import `corrupt`. The answer is `rejected`, and the screen does not change.
 4. Fill the disk, import `full-disk` and free the disk:
 
    ```sh
    sudo fallocate -l $(($(df --output=avail -B1 / | tail -1) - 200000000)) /var/fill
-   sudo lumora-import kit/t03/full-disk; sudo rm /var/fill
+   sudo lumora-import /srv/lumora-kit/t03/full-disk; sudo rm /var/fill
    ```
 
    The answer is `insufficient-storage`, and the screen does not change.

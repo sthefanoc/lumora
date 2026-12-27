@@ -68,16 +68,20 @@ export class Supervision {
       status && nowMs - status.aliveAtMs < AGENT_SILENCE_MS ? status : null;
     if (this.#agent && this.#agent.pid !== agent?.pid) {
       this.#agent = null;
+      this.#waitingSinceMs = nowMs;
       if (this.#mode === 'running') this.#fail(nowMs, 'agent-stopped');
     }
-    if (agent) this.#agent ??= { pid: agent.pid, sinceMs: nowMs };
+    if (agent && !this.#agent) {
+      this.#agent = { pid: agent.pid, sinceMs: nowMs };
+      this.#healthySinceMs = nowMs;
+    }
+    if (!agent && nowMs - this.#waitingSinceMs >= AGENT_WAIT_MS) {
+      this.#alert({ code: 'agent-unavailable', failures: [] });
+    }
 
     switch (this.#mode) {
       case 'waiting':
         if (agent) this.#start(nowMs);
-        else if (nowMs - this.#waitingSinceMs >= AGENT_WAIT_MS) {
-          this.#alert({ code: 'agent-unavailable', failures: [] });
-        }
         break;
       case 'running':
         this.#watch(nowMs, agent, hasExited);
@@ -147,13 +151,12 @@ export class Supervision {
         failures: this.#failures.map((entry) => entry.failure),
       });
       this.#failures = [];
-    } else if (failure === 'agent-stopped') {
+    } else if (!this.#agent) {
       // A loaded page shows its slate and reconnects by itself. One that is
       // still loading would show an error of the browser.
-      if (this.#loadedAtMs !== null) return;
+      if (failure === 'agent-stopped' && this.#loadedAtMs !== null) return;
       this.#effects.stop();
       this.#mode = 'waiting';
-      this.#waitingSinceMs = nowMs;
     } else {
       this.#effects.stop();
       this.#start(nowMs);

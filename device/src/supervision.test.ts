@@ -82,6 +82,32 @@ describe('Supervision', () => {
     expect(effects).toEqual([]);
   });
 
+  it('alerts while a loaded page waits and needs five healthy minutes to clear', () => {
+    run(5 * SECOND);
+    agent = null;
+    run(MINUTE);
+    expect(alerts).toEqual([]);
+    run(250);
+    expect(alerts).toEqual([{ code: 'agent-unavailable', failures: [] }]);
+    run(6 * MINUTE);
+    expect(effects).toEqual(['start']);
+    agent = { pid: 2, progressAtMs: null, disconnectedAtMs: null };
+    run(5 * MINUTE);
+    expect(alerts).toHaveLength(1);
+    run(250);
+    expect(alerts.at(-1)).toBeNull();
+  });
+
+  it('does not relaunch a lost browser while the agent is absent', () => {
+    run(5 * SECOND);
+    agent = null;
+    run(10 * SECOND);
+    exited = true;
+    run(51 * SECOND);
+    expect(effects).toEqual(['start', 'stop']);
+    expect(alerts).toEqual([{ code: 'agent-unavailable', failures: [] }]);
+  });
+
   it('restarts the browser after 30 seconds without progress', () => {
     run(MINUTE);
     draws = false;
