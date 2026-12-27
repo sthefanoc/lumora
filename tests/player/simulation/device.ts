@@ -63,8 +63,7 @@ export class SimulatedDevice {
   #player: ChildProcess | null = null;
   #kiosk: ChildProcess | null = null;
   #browser: Browser | null = null;
-  readonly logs: { source: string; event: string; [key: string]: unknown }[] =
-    [];
+  readonly logs: { source: string; event: string; code?: string }[] = [];
 
   constructor(locale: Locale) {
     this.locale = locale;
@@ -133,7 +132,7 @@ export class SimulatedDevice {
     const last = this.logs.findLast(({ source }) => source === 'import');
     return {
       signal,
-      event: signal ? undefined : String(last?.code ?? last?.event),
+      event: signal ? undefined : (last?.code ?? last?.event),
     };
   }
 

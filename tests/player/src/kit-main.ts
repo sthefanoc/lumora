@@ -11,7 +11,7 @@ import { parseArgs } from 'node:util';
 import { localeSchema } from '@lumora/contracts';
 import { build } from 'vite';
 import { CASES, kitSchedules, type Case } from './kit.ts';
-import { labKey, writeSchedule } from './schedules.ts';
+import { HOUR, labKey, writeSchedule } from './schedules.ts';
 
 /** Makes the files for T01–T03 on a Raspberry Pi (docs/player-test-kit.md). */
 
@@ -53,11 +53,10 @@ if (command === 'keys' && out !== undefined) {
   locale.success
 ) {
   if (existsSync(out)) throw new Error(`${out} exists`);
-  const startMs = Math.floor(Date.now() / 1000) * 1000;
-  // The change of a minute redraws the clock, so expiry stays away from it.
-  const endOfMinute =
-    (Math.ceil(startMs / 60_000) + Number(values.minutes)) * 60_000;
-  const endMs = endOfMinute + 30_000 - startMs;
+  // Everything starts and ends in the middle of a minute. The clock on screen
+  // changes at its start, which would disturb the measurement of expiry.
+  const startMs = Math.floor((Date.now() - 30_000) / 60_000) * 60_000 + 30_000;
+  const endMs = Number(values.minutes) * 60_000;
   const schedules = kitSchedules(command as Case, {
     locale: locale.data,
     startMs,
@@ -83,9 +82,9 @@ if (command === 'keys' && out !== undefined) {
     await build({ root, logLevel: 'error' });
     copyFileSync(join(root, 'dist/interrupt.js'), join(out, 'interrupt.mjs'));
   }
-  if (command === 'expiry') {
-    console.log(`End: ${new Date(startMs + endMs).toISOString()}`);
-  }
+  const leaseMs = 96 * HOUR;
+  const end = new Date(startMs + (command === 'expiry' ? endMs : leaseMs));
+  console.log(`End: ${end.toISOString()}`);
   console.log(`${schedules.size} schedules in ${out}`);
 } else {
   console.error(USAGE);
