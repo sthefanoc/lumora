@@ -1,6 +1,8 @@
 packages:
   - apps/*
   - packages/*
+  - device
+  - tests/*
 
 # Exact versions keep installs reproducible. Update them deliberately.
 savePrefix: ''

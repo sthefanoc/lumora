@@ -1,0 +1,15 @@
+{
+  "URLBlocklist": ["*"],
+  "URLAllowlist": ["http://127.0.0.1:8080"],
+  "DeveloperToolsAvailability": 2,
+  "ExtensionInstallBlocklist": ["*"],
+  "DefaultPopupsSetting": 2,
+  "DefaultNotificationsSetting": 2,
+  "PasswordManagerEnabled": false,
+  "TranslateEnabled": false,
+  "MetricsReportingEnabled": false,
+  "BrowserSignin": 0,
+  "SyncDisabled": true,
+  "PrintingEnabled": false,
+  "DownloadRestrictions": 3
+}
