@@ -1,7 +1,10 @@
+import { instant, uuid } from '@lumora/contracts';
 import type { PipeTransform } from '@nestjs/common';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { ApiError, invalidField, issue, parse } from './errors.ts';
+
+export { instant, uuid };
 
 /** Validates a body or query and reports stable field codes. */
 export class SchemaPipe<T> implements PipeTransform<unknown, T> {
@@ -16,9 +19,6 @@ export class SchemaPipe<T> implements PipeTransform<unknown, T> {
     return parse(this.#schema, value ?? {});
   }
 }
-
-/** Lowercase, like the database prints it, so equal IDs are equal strings. */
-export const uuid = z.uuid().transform((value) => value.toLowerCase());
 
 /** A malformed ID cannot belong to a resource, so it is simply not found. */
 export const idPipe: PipeTransform<unknown, string> = {
@@ -50,16 +50,6 @@ export const line = (maxCharacters: number) =>
       // Lone surrogates have no UTF-8 form.
       if (/\p{Cs}/u.test(value)) report('invalid_value');
     });
-
-/** An instant with `Z` or an offset, as required by decision 0004. */
-export const instant = z.iso
-  .datetime({ offset: true })
-  .transform((value) => new Date(value))
-  .refine((value) => {
-    // The database and the JSON format do not cover every year of a Date.
-    const year = value.getUTCFullYear();
-    return year >= 1970 && year <= 9999;
-  });
 
 export const uniqueIds = z
   .array(uuid)

@@ -10,7 +10,7 @@ import {
   Res,
   UseGuards,
 } from '@nestjs/common';
-import { assetSchema } from '@lumora/contracts';
+import { assetSchema, heartbeatSchema } from '@lumora/contracts';
 import {
   Prisma,
   withDevice,
@@ -23,11 +23,7 @@ import type { z } from 'zod';
 import { ApiError, toFieldErrors, type FieldError } from '../errors.ts';
 import { SchemaPipe } from '../http.ts';
 import { DATABASE } from '../tenancy.ts';
-import {
-  eventBatchSchema,
-  heartbeatSchema,
-  playbackEventSchema,
-} from './schemas.ts';
+import { eventBatchSchema, ownEventSchema } from './schemas.ts';
 import {
   DeviceLimitGuard,
   DeviceRoutes,
@@ -140,8 +136,8 @@ export class DeviceController {
     return this.#run(request, { write: true }, async (transaction) => {
       const serverTime = new Date();
       const clockDifferenceMs = input.sentAt.getTime() - serverTime.getTime();
-      const { lost } = input.events;
-      // A trigger updates the last contact, activation receipt and lost events.
+      const { lost, gaps } = input.events;
+      // A trigger updates the last contact, activation receipt and reporting gaps.
       const { id } = await transaction.heartbeat.create({
         data: {
           organizationId,
@@ -157,6 +153,11 @@ export class DeviceController {
           lostEvents: lost?.count ?? 0,
           lostFrom: lost?.from ?? null,
           lostTo: lost?.to ?? null,
+          playbackGaps: gaps.map(({ from, to, reason }) => ({
+            from: from?.toISOString() ?? null,
+            to: to.toISOString(),
+            reason,
+          })),
           diagnostics: {
             softwareVersion: input.softwareVersion,
             clock: { ...input.clock, differenceMs: clockDifferenceMs },
@@ -207,7 +208,7 @@ export class DeviceController {
   ) {
     const { organizationId, venueId, screenId, bindingId } =
       requireDevice(request);
-    const schema = playbackEventSchema(bindingId);
+    const schema = ownEventSchema(bindingId);
     const valid: z.infer<typeof schema>[] = [];
     const acknowledged = new Set<string>();
     const errors: {

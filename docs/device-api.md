@@ -64,7 +64,7 @@ POST `/device/heartbeat` every 60 seconds. Every field is required, and unknown 
   "renderer": { "lastProgressAt": "2027-01-01T11:59:59Z" },
   "disk": { "totalBytes": 64000000000, "freeBytes": 41000000000 },
   "temperatureCelsius": 48.5,
-  "events": { "queued": 0, "lost": null },
+  "events": { "queued": 0, "lost": null, "gaps": [] },
   "errors": []
 }
 ```
@@ -78,9 +78,12 @@ POST `/device/heartbeat` every 60 seconds. Every field is required, and unknown 
 | `renderer.lastProgressAt` | `null` until the first frame after a start |
 | `temperatureCelsius` | `null` without a sensor |
 | `events.lost` | `null`, or `count`, `from` and `to` of all events dropped since the pairing. It marks reporting incomplete for that time. |
+| `events.gaps` | Up to 100 times without a trustworthy record, in which an unknown number of plays may be missing. Each has `from`, or `null` when the start is unknown, `to` and `reason`: `write-failed`, `stopped`, `no-saved-time` or `null`. [Player agent](player-agent.md#playback-events) explains them. Send each one until a heartbeat succeeds, then remove it. |
 | `errors` | Up to 50 codes of lowercase letters, digits, `.`, `_` and `-`. Never messages, because they could hold content. |
 
-The API never relies on a device time that cannot be true. A gap from `events.lost` starts at the confirmation when `from` lies before it or in the future, and ends at the heartbeat when `to` does. An activation counts as no earlier than the manifest and no later than the heartbeat. The heartbeat itself keeps the reported values, which are untrusted.
+The API stores `events.lost` as one reporting gap for the binding and each entry of `events.gaps` as its own, because the time between two of them is complete. The reason is kept in the heartbeat only. It is information and never makes a gap less incomplete.
+
+The API never relies on a device time that cannot be true. A gap starts at the confirmation when `from` is `null`, lies before it or in the future, and ends at the heartbeat when `to` lies outside that time. An activation counts as no earlier than the manifest and no later than the heartbeat. The heartbeat itself keeps the reported values, which are untrusted.
 
 The API logs a warning with `alert.code` in two cases:
 

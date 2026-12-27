@@ -120,6 +120,8 @@ model Heartbeat {
   lostEvents                Int       @default(0) @map("lost_events")
   lostFrom                  DateTime? @map("lost_from") @db.Timestamptz(3)
   lostTo                    DateTime? @map("lost_to") @db.Timestamptz(3)
+  /// Times in which an unknown number of plays may be missing, as reported.
+  playbackGaps              Json      @default("[]") @map("playback_gaps")
   /// Renderer progress, clock, disk, temperature, software and error codes.
   diagnostics               Json
 
@@ -166,18 +168,19 @@ model ReportingGap {
   id             String   @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   /// Empty when the gap does not come from one device, as after a restore.
   bindingId      String?  @map("binding_id") @db.Uuid
-  /// `binding_revoked`, `events_lost` or `restore`.
+  /// `binding_revoked`, `events_lost`, `not_recorded` or `restore`. A binding has
+  /// one row for each of the first two and one for each period of the third.
+  /// Prisma does not show these partial unique indexes.
   reason         String
   startsAt       DateTime @map("starts_at") @db.Timestamptz(3)
   endsAt         DateTime @map("ends_at") @db.Timestamptz(3)
-  /// Known number of lost events.
+  /// Number of lost events if it is known.
   lostEvents     Int?     @map("lost_events")
   createdAt      DateTime @default(dbgenerated("statement_timestamp()")) @map("created_at") @db.Timestamptz(3)
 
   screen Screen @relation(fields: [organizationId, venueId, screenId], references: [organizationId, venueId, id], onDelete: Restrict, onUpdate: Restrict)
 
   @@id([organizationId, id])
-  @@unique([organizationId, bindingId, reason])
   @@index([organizationId, screenId, startsAt])
   @@map("reporting_gaps")
 }

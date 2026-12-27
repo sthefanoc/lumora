@@ -342,7 +342,7 @@ describe('replacement', () => {
   it('shows the queued events that a replacement would lose', async () => {
     const { screenId, client } = await pair();
     await client.expect('POST', '/device/heartbeat', {
-      body: heartbeat({ events: { queued: 7, lost: null } }),
+      body: heartbeat({ events: { queued: 7, lost: null, gaps: [] } }),
     });
     expect(await bindings(screenId)).toMatchObject([
       { queuedEvents: 7, lastContactAt: expect.any(String) as string },
@@ -1001,7 +1001,7 @@ describe('impossible device times', () => {
           : new Date(value);
       const lost = { count: 4, from: time(from), to: time(to) };
       await client.expect('POST', '/device/heartbeat', {
-        body: heartbeat({ events: { queued: 0, lost } }),
+        body: heartbeat({ events: { queued: 0, lost, gaps: [] } }),
       });
       const { rows } = await admin.query<{
         lost_from: Date;
@@ -1567,7 +1567,11 @@ describe('heartbeat', () => {
     const send = (count: number, from: number, to: number) =>
       client.expect('POST', '/device/heartbeat', {
         body: heartbeat({
-          events: { queued: 1, lost: { count, from: at(from), to: at(to) } },
+          events: {
+            queued: 1,
+            lost: { count, from: at(from), to: at(to) },
+            gaps: [],
+          },
         }),
       });
     await send(3, 10, 20);
@@ -1581,6 +1585,61 @@ describe('heartbeat', () => {
         lost_events: 5,
       },
     ]);
+  });
+
+  it('keeps each time without a record as a separate gap', async () => {
+    const { screenId, device, client } = await pair();
+    const confirmedAt = await confirmEarlier(device);
+    const start = Date.now() - 7_200_000;
+    const at = (minutes: number) =>
+      new Date(start + minutes * 60_000).toISOString();
+    const send = (...gaps: object[]) =>
+      client.expect('POST', '/device/heartbeat', {
+        body: heartbeat({ events: { queued: 0, lost: null, gaps } }),
+      });
+    const night = { from: at(10), to: at(20), reason: 'stopped' };
+    await send({ from: null, to: at(5), reason: 'no-saved-time' }, night);
+    // The player did not receive the answer.
+    await send(night, { from: at(50), to: at(60), reason: null });
+    await send();
+    const row = (starts_at: Date, to: number) => ({
+      reason: 'not_recorded',
+      starts_at,
+      ends_at: new Date(at(to)),
+      lost_events: null,
+    });
+    expect(await gaps(screenId)).toEqual([
+      row(confirmedAt, 5),
+      row(new Date(at(10)), 20),
+      row(new Date(at(50)), 60),
+    ]);
+  });
+
+  it('extends a time without a record to what is certain', async () => {
+    const { screenId, device, client } = await pair();
+    const confirmedAt = await confirmEarlier(device);
+    const { body } = await client.request('POST', '/device/heartbeat', {
+      body: heartbeat({
+        events: {
+          queued: 0,
+          lost: null,
+          gaps: [
+            {
+              from: '1970-01-02T00:00:00Z',
+              to: '2099-01-01T00:00:00Z',
+              reason: null,
+            },
+          ],
+        },
+      }),
+    });
+    const [gap, ...others] = await gaps(screenId);
+    expect(others).toEqual([]);
+    expect(gap?.starts_at).toEqual(confirmedAt);
+    const { serverTime } = body as unknown as { serverTime: string };
+    expect(
+      Math.abs(gap!.ends_at.getTime() - Date.parse(serverTime)),
+    ).toBeLessThan(1_000);
   });
 
   it('raises an alert for a clock difference above 60 seconds', async () => {
@@ -1605,6 +1664,24 @@ describe('heartbeat', () => {
 
   it.each([
     ['an unknown field', { notice: 'text' }, 'notice', 'unknown_field'],
+    [
+      'an empty gap',
+      {
+        events: {
+          queued: 0,
+          lost: null,
+          gaps: [
+            {
+              from: '2027-01-01T00:00:00Z',
+              to: '2027-01-01T00:00:00Z',
+              reason: null,
+            },
+          ],
+        },
+      },
+      'events.gaps.0.to',
+      'invalid_value',
+    ],
     [
       'a message as an error',
       { errors: ['Water is off'] },

@@ -5,6 +5,7 @@ export {
   type Locale,
   type MimeType,
 } from './common.ts';
+export * from './device.ts';
 export * from './draft.ts';
 export * from './feed.ts';
 export * from './loopback.ts';

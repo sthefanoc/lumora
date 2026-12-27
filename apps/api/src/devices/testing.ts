@@ -178,7 +178,7 @@ export const heartbeat = (change: object = {}) => ({
   renderer: { lastProgressAt: null },
   disk: { totalBytes: 64_000_000_000, freeBytes: 40_000_000_000 },
   temperatureCelsius: 51.5,
-  events: { queued: 0, lost: null },
+  events: { queued: 0, lost: null, gaps: [] },
   errors: [],
   ...change,
 });
