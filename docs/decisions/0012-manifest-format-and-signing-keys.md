@@ -2,7 +2,7 @@
 
 **Gaps.** The specification does not fix the signature algorithm or header, has no issue time and does not cover a compromised key. Its example lacks fields that the display rules need, and feed items carry no values.
 
-This record defines schema 1. The shorter example in the [architecture](../architecture.md#example-decoded-manifest-payload) stays until the schema in `packages/contracts` adopts the changes below. Both change in one pull request.
+This record defines schema 1. `packages/contracts` implements it.
 
 ## Envelope
 
@@ -62,75 +62,7 @@ All fields are required. `null` is allowed only where stated.
 
 ### Complete example
 
-```json
-{
-  "schema": 1,
-  "bindingId": "ba1f68be-516c-4b9f-9de5-e6e52cc646e2",
-  "generation": 42,
-  "issuedAt": "2027-04-01T12:00:00Z",
-  "validUntil": "2027-04-05T12:00:00Z",
-  "timeZone": "America/Sao_Paulo",
-  "locale": "pt-BR",
-  "template": "portrait-v1",
-  "hours": [
-    { "day": 5, "open": "06:00", "close": "23:00" },
-    { "day": 6, "open": "08:00", "close": "02:00" }
-  ],
-  "branding": { "name": "Example Residence", "logoDigest": null },
-  "assets": [
-    {
-      "digest": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
-      "byteLength": 482113,
-      "mimeType": "image/jpeg"
-    }
-  ],
-  "items": [
-    {
-      "id": "f78787e1-b5cd-4a91-b64e-ecdd02081261",
-      "revisionId": "5b0f3c52-8f0e-4f0b-9a0d-6a1c2f0f7e21",
-      "kind": "notice",
-      "publishedAt": "2027-04-01T11:59:30Z",
-      "start": "2027-04-02T12:00:00Z",
-      "end": "2027-04-02T16:00:00Z",
-      "priority": "normal",
-      "title": "Water service",
-      "body": "Maintenance is scheduled for noon."
-    },
-    {
-      "id": "a3c1d7b4-2e61-4c0e-8d53-7be0c6f1d902",
-      "revisionId": "c94e8a1f-70d2-4b7b-b1c6-1f5a9e3d2468",
-      "kind": "media",
-      "publishedAt": "2027-03-30T09:00:00Z",
-      "start": "2027-04-01T00:00:00Z",
-      "end": "2027-05-01T00:00:00Z",
-      "digest": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
-      "position": 0,
-      "durationMs": 10000
-    },
-    {
-      "id": "5b0c6f1c-9a43-4b7e-8a57-0d9a4d1f2c22",
-      "kind": "feed",
-      "feed": "equities",
-      "source": "synthetic-quotes",
-      "attribution": "Synthetic data, not a market source",
-      "observedAt": "2027-04-01T11:43:00Z",
-      "fetchedAt": "2027-04-01T11:59:00Z",
-      "delayMinutes": 15,
-      "expiry": "2027-04-01T12:13:00Z",
-      "values": [
-        {
-          "symbol": "EXMP3",
-          "name": "Example Company",
-          "exchange": "Example Exchange",
-          "currency": "BRL",
-          "value": "12.34",
-          "changePercent": "-0.50"
-        }
-      ]
-    }
-  ]
-}
-```
+The [architecture](../architecture.md#example-decoded-manifest-payload) shows a payload with a notice, a still and a feed. A test validates it against the schema.
 
 ## Feed items
 

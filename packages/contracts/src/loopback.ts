@@ -10,65 +10,63 @@ import {
   timeZone,
   titleText,
   utcTimestamp,
-  venueName,
 } from './common.ts';
-import { feedItemSchema } from './manifest.ts';
+import { feedItemSchema } from './feed.ts';
+import { brandingSchema } from './manifest.ts';
 
 /**
- * Contract between the player agent and the renderer on the same device. The
- * semantics are in docs/player-loopback.md.
+ * Interface between the player agent and the renderer on the same device, as
+ * defined in decision 0014. The semantics are in docs/player-loopback.md.
  *
  * Objects reject unknown fields so that binding, generation or credential data
  * cannot reach the renderer by accident.
  */
 
 export const loopbackPaths = {
-  /** GET, server-sent events. Each message is one `ScreenState`. */
+  /** GET, server-sent events. Each one is a complete `DisplayState`. */
   state: '/v1/state',
-  /** POST, one `RendererReport` as JSON. */
-  reports: '/v1/reports',
-  /** GET, an asset of the active set. */
-  asset: (digest: string) => `/v1/assets/${digest}`,
+  /** GET, a verified file of the active set. */
+  media: (digest: string) => `/media/${digest}`,
+  /** POST, a `ProgressReport` as JSON. */
+  progress: '/v1/progress',
+  /** POST, an `OutcomeReport` as JSON. */
+  outcome: '/v1/outcome',
 } as const;
 
-/** The agent repeats the current state at least this often. */
-export const STATE_INTERVAL_MS = 5_000;
-/** The renderer shows its own slate after this long without a state. */
-export const STATE_TIMEOUT_MS = 15_000;
+/** The agent sends a state on every change and at least this often. */
+export const STATE_INTERVAL_MS = 1_000;
+/** The renderer shows its bundled slate after this long without a state. */
+export const STATE_TIMEOUT_MS = 3_000;
 /** The renderer reports progress at least this often. */
 export const PROGRESS_INTERVAL_MS = 5_000;
 
-const noticeViewSchema = z.strictObject({ title: titleText, body: bodyText });
-
-export const slateViewSchema = z.strictObject({
-  kind: z.literal('slate'),
-  reason: z.enum([
-    'untrusted-time',
-    'no-valid-set',
-    'lease-expired',
-    'outside-hours',
-  ]),
+const commonFields = {
+  /** Increases with every change. A repeated state keeps its number. */
+  sequence: z.int().positive(),
+  /** Schedule clock of the agent when it sent the state. */
+  now: utcTimestamp,
   locale: localeSchema,
-});
-
-const contentFields = {
+  timeZone,
   template: z.literal('portrait-v1'),
-  locale: localeSchema,
-  /** Earliest instant at which something in this view stops being eligible. */
-  showUntil: utcTimestamp,
 };
 
-/** A priority notice replaces the full layout. */
-export const priorityViewSchema = z.strictObject({
-  kind: z.literal('priority'),
-  ...contentFields,
-  notice: noticeViewSchema,
-});
+const contentFields = {
+  ...commonFields,
+  /** Instant at which the renderer hides the content by itself. */
+  until: utcTimestamp,
+  branding: brandingSchema,
+};
 
-export const playbackSchema = z
+const hasTimeLeft = (state: { now: string; until: string }) =>
+  Date.parse(state.now) < Date.parse(state.until);
+const untilError = { path: ['until'], error: 'until must be after now' };
+
+const visibleNotice = z.strictObject({ title: titleText, body: bodyText });
+
+export const currentMediaSchema = z
   .strictObject({
     /** New for every play, also when the same item repeats. */
-    playbackId: z.uuid(),
+    playId: z.uuid(),
     digest: sha256Digest,
     mimeType,
     durationMs: mediaDuration,
@@ -78,74 +76,72 @@ export const playbackSchema = z
     error: 'A still lasts 10,000 ms',
   });
 
-export const loopViewSchema = z.strictObject({
-  kind: z.literal('loop'),
-  ...contentFields,
-  timeZone,
-  branding: z.strictObject({
-    name: venueName,
-    logoDigest: sha256Digest.nullable(),
-  }),
-  /** Branding fills the region when there is no media or notice. */
-  media: playbackSchema.nullable(),
-  notice: noticeViewSchema.nullable(),
-  feeds: z.array(feedItemSchema),
-});
-
-export const screenStateSchema = z.strictObject({
-  /** Changes with every new state. A repeated state keeps its ID. */
-  stateId: z.uuid(),
-  view: z.discriminatedUnion('kind', [
-    slateViewSchema,
-    priorityViewSchema,
-    loopViewSchema,
+export const slateStateSchema = z.strictObject({
+  mode: z.literal('slate'),
+  ...commonFields,
+  /** A slate has no content to hide. */
+  until: z.null(),
+  /** For diagnosis. Never displayed. */
+  reason: z.enum([
+    'untrusted-time',
+    'no-valid-set',
+    'lease-expired',
+    'outside-hours',
   ]),
 });
 
+/** A priority notice replaces the full layout, so nothing else is visible. */
+export const priorityStateSchema = z
+  .strictObject({
+    mode: z.literal('priority'),
+    ...contentFields,
+    notice: visibleNotice,
+    media: z.null(),
+    feeds: z.array(feedItemSchema).max(0),
+  })
+  .refine(hasTimeLeft, untilError);
+
+export const normalStateSchema = z
+  .strictObject({
+    mode: z.literal('normal'),
+    ...contentFields,
+    /** Branding fills the region when there is no notice or media. */
+    notice: visibleNotice.nullable(),
+    media: currentMediaSchema.nullable(),
+    feeds: z.array(feedItemSchema),
+  })
+  .refine(hasTimeLeft, untilError);
+
+export const displayStateSchema = z.discriminatedUnion('mode', [
+  slateStateSchema,
+  priorityStateSchema,
+  normalStateSchema,
+]);
+
 const playedMs = z.int().nonnegative().max(MAX_CLIP_DURATION_MS);
 
-export const progressReportSchema = z.strictObject({
-  type: z.literal('progress'),
-  /** State on screen, or null while the renderer shows its own slate. */
-  stateId: z.uuid().nullable(),
-  /** Frames rendered since the page loaded. */
-  frames: z.int().nonnegative(),
-  playback: z.strictObject({ playbackId: z.uuid(), playedMs }).nullable(),
-});
+export const progressReportSchema = z
+  .strictObject({
+    /** State on screen, or null while the renderer shows its own slate. */
+    sequence: z.int().positive().nullable(),
+    playId: z.uuid().nullable(),
+    playedMs,
+  })
+  .refine((report) => report.playId !== null || report.playedMs === 0, {
+    path: ['playedMs'],
+    error: 'Expected 0 without a play ID',
+  });
 
-export const playbackStartedReportSchema = z.strictObject({
-  type: z.literal('playback-started'),
-  playbackId: z.uuid(),
-});
-
-const endedFields = {
-  type: z.literal('playback-ended'),
-  playbackId: z.uuid(),
+export const outcomeReportSchema = z.strictObject({
+  playId: z.uuid(),
+  outcome: z.enum(['completed', 'interrupted', 'failed']),
   playedMs,
-};
+});
 
-export const playbackEndedReportSchema = z.discriminatedUnion('outcome', [
-  z.strictObject({ ...endedFields, outcome: z.literal('completed') }),
-  z.strictObject({ ...endedFields, outcome: z.literal('interrupted') }),
-  z.strictObject({
-    ...endedFields,
-    outcome: z.literal('failed'),
-    reason: z.enum(['load', 'decode']),
-  }),
-]);
-
-export const rendererReportSchema = z.discriminatedUnion('type', [
-  progressReportSchema,
-  playbackStartedReportSchema,
-  playbackEndedReportSchema,
-]);
-
-export type SlateView = z.infer<typeof slateViewSchema>;
-export type PriorityView = z.infer<typeof priorityViewSchema>;
-export type LoopView = z.infer<typeof loopViewSchema>;
-export type Playback = z.infer<typeof playbackSchema>;
-export type ScreenState = z.infer<typeof screenStateSchema>;
+export type CurrentMedia = z.infer<typeof currentMediaSchema>;
+export type SlateState = z.infer<typeof slateStateSchema>;
+export type PriorityState = z.infer<typeof priorityStateSchema>;
+export type NormalState = z.infer<typeof normalStateSchema>;
+export type DisplayState = z.infer<typeof displayStateSchema>;
 export type ProgressReport = z.infer<typeof progressReportSchema>;
-export type PlaybackStartedReport = z.infer<typeof playbackStartedReportSchema>;
-export type PlaybackEndedReport = z.infer<typeof playbackEndedReportSchema>;
-export type RendererReport = z.infer<typeof rendererReportSchema>;
+export type OutcomeReport = z.infer<typeof outcomeReportSchema>;

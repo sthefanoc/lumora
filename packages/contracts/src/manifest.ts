@@ -11,6 +11,7 @@ import {
   utcTimestamp,
   venueName,
 } from './common.ts';
+import { feedItemSchema } from './feed.ts';
 
 /**
  * Schema 1 of the signed device manifest, as defined in decision 0012. Objects
@@ -100,20 +101,6 @@ export const mediaItemSchema = z
   })
   .refine(hasInterval, intervalError);
 
-/** Provisional: feed values and timestamps follow once decision 0012 merges. */
-export const feedItemSchema = z
-  .strictObject({
-    id: z.uuid(),
-    kind: z.literal('feed'),
-    source: z.string().regex(/\S/, 'Expected a source'),
-    observedAt: utcTimestamp,
-    expiry: utcTimestamp,
-  })
-  .refine((item) => elapsedMs(item.observedAt, item.expiry) > 0, {
-    path: ['expiry'],
-    error: 'expiry must be after observedAt',
-  });
-
 export const manifestItemSchema = z.discriminatedUnion('kind', [
   noticeItemSchema,
   mediaItemSchema,
@@ -189,6 +176,5 @@ export type Hours = z.infer<typeof hoursSchema>;
 export type Branding = z.infer<typeof brandingSchema>;
 export type NoticeItem = z.infer<typeof noticeItemSchema>;
 export type MediaItem = z.infer<typeof mediaItemSchema>;
-export type FeedItem = z.infer<typeof feedItemSchema>;
 export type ManifestItem = z.infer<typeof manifestItemSchema>;
 export type ManifestPayload = z.infer<typeof manifestPayloadSchema>;

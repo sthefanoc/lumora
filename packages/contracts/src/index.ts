@@ -6,5 +6,6 @@ export {
   type MimeType,
 } from './common.ts';
 export * from './draft.ts';
+export * from './feed.ts';
 export * from './loopback.ts';
 export * from './manifest.ts';

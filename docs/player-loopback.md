@@ -1,85 +1,99 @@
 # Player loopback contract
 
-The agent and the renderer run on the same device and talk over loopback HTTP. The agent owns the schedule, the clock decision, storage and all outbound network access. The renderer draws the state it receives and reports what happened. The schemas are in `packages/contracts/src/loopback.ts`.
+[Decision 0014](decisions/0014-agent-and-renderer-interface.md) defines the interface between the player agent and the renderer. This page adds the details both sides need to implement it. The schemas are in `packages/contracts/src/loopback.ts`. Valid and invalid messages are in `packages/contracts/fixtures/loopback`.
 
-The renderer never evaluates eligibility, priority, rotation or operating hours. The agent and the console preview use the same schedule logic to produce a view, so both show the same result.
+## Routes
 
-## Interface
-
-| Request | Result |
+| Route | Result |
 | --- | --- |
-| `GET /` | The renderer page and its bundled files |
-| `GET /v1/state` | Server-sent events. Each message is a complete `ScreenState`. |
-| `GET /v1/assets/{digest}` | A verified file of the active set, with its MIME type and range support. Any other digest returns 404. |
-| `POST /v1/reports` | One `RendererReport` as JSON. Returns 204, or 400 if it is invalid. |
+| GET `/v1/state` | Server-sent events. The data of each one is a complete display state as JSON. |
+| GET `/media/{digest}` | A verified file of the active set, with its MIME type and range support. Any other digest returns 404. |
+| POST `/v1/progress` | 204, or 400 if the report is invalid |
+| POST `/v1/outcome` | 204, or 400 if the report is invalid |
 
-## State
+## Display state
 
 ```json
 {
-  "stateId": "d0a3c1f4-7b62-4e0f-9c1b-2f5e8a7d6c30",
-  "view": {
-    "kind": "loop",
-    "template": "portrait-v1",
-    "locale": "pt-BR",
-    "showUntil": "2027-04-02T16:00:00Z",
-    "timeZone": "America/Sao_Paulo",
-    "branding": { "name": "Example Residence", "logoDigest": null },
-    "media": {
-      "playbackId": "8e4b2d17-6c3a-4f95-b0d8-1a7c9e5f3b26",
-      "digest": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
-      "mimeType": "image/jpeg",
-      "durationMs": 10000
-    },
-    "notice": {
-      "title": "Water service",
-      "body": "Maintenance is scheduled for noon."
-    },
-    "feeds": []
-  }
+  "mode": "normal",
+  "sequence": 2,
+  "now": "2027-04-01T12:00:10Z",
+  "until": "2027-04-02T16:00:00Z",
+  "locale": "en",
+  "timeZone": "America/Sao_Paulo",
+  "template": "portrait-v1",
+  "branding": { "name": "Example Residence", "logoDigest": null },
+  "notice": {
+    "title": "Water service",
+    "body": "Maintenance is scheduled for noon."
+  },
+  "media": {
+    "playId": "8e4b2d17-6c3a-4f95-b0d8-1a7c9e5f3b26",
+    "digest": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+    "mimeType": "image/jpeg",
+    "durationMs": 10000
+  },
+  "feeds": []
 }
 ```
 
-| View | Screen |
+| Mode | Screen |
 | --- | --- |
-| `slate` | The bundled neutral slate. `reason` is `untrusted-time`, `no-valid-set`, `lease-expired` or `outside-hours`. It is for diagnosis and is not shown. |
-| `priority` | One priority notice over the full layout |
-| `loop` | The portrait template. Branding fills the media or notice region when it is `null`. The notice region expands when `feeds` is empty. |
+| `slate` | The bundled neutral slate. `until` is `null`. `reason` is `untrusted-time`, `no-valid-set`, `lease-expired` or `outside-hours`, for diagnosis only. |
+| `priority` | One notice over the full layout. `media` is `null` and `feeds` is empty. |
+| `normal` | The portrait template. Branding fills the notice or media region when it is `null`. The notice region expands when `feeds` is empty. |
 
-- The agent sends the current state when the renderer connects, a new one at every change, and repeats the current one at least every 5 seconds. A repeat keeps its `stateId` and changes nothing on screen.
-- `showUntil` is the earliest end among the lease, the operating interval and the items on screen. The agent sends the next state at that instant. If none arrives within 500 ms, the renderer shows its slate. Content therefore still expires within one second when the agent has stopped.
-- The renderer also shows its slate before the first state, after 15 seconds without one, and when a state is invalid.
-- `slate` carries a locale even without a valid set. The agent then uses the last known one, or `pt-BR`.
+- `sequence` increases with every change. The repeat sent each second keeps the number and updates `now`. The renderer accepts any number on a new connection, because the count can restart with the agent.
+- `until` is the earliest end among the lease, the operating interval and everything in the state. Notice rotation, the next media item and an item that is about to start do not affect it. The agent announces those with a new state.
+- A slate without a valid set uses the last known locale and time zone, or `pt-BR` and `UTC`.
+- `source` and `fetchedAt` of a feed are never displayed.
 
-## Playback
+### Time in the renderer
 
-1. The agent selects a media item and creates a `playbackId`. It is new for every play, even when one item repeats, and becomes the playback event ID.
-2. The renderer reports `playback-started` when the first frame is visible. The agent records the start with its own clock.
-3. The renderer reports `playback-ended`. `completed` means the full `durationMs` was shown. `interrupted` means a new state replaced the media first. `failed` means the file did not load or decode.
-4. After `completed` or `failed` the agent sends a state with the next item. The renderer keeps the last picture until then and does not repeat the item.
+The renderer never reads its own wall clock. On each state it notes a monotonic time, such as `performance.now()`.
 
-`playedMs` is the time shown, limited to `durationMs`. The renderer stops at `durationMs` even if the decoder runs longer. A failed file never shows a browser error.
+- It hides the content when `until` minus `now` has passed on the monotonic timer since the state arrived, unless a newer state arrived first. It then shows the bundled slate.
+- It shows the bundled slate before the first state, after three seconds without a state, and when a state is invalid.
+- It derives the displayed venue clock from `now` and the same timer.
+
+## Media reports
 
 ```json
 {
-  "type": "playback-ended",
-  "playbackId": "8e4b2d17-6c3a-4f95-b0d8-1a7c9e5f3b26",
+  "sequence": 2,
+  "playId": "8e4b2d17-6c3a-4f95-b0d8-1a7c9e5f3b26",
+  "playedMs": 5000
+}
+```
+
+```json
+{
+  "playId": "8e4b2d17-6c3a-4f95-b0d8-1a7c9e5f3b26",
   "outcome": "interrupted",
-  "playedMs": 4000
+  "playedMs": 7000
 }
 ```
 
-- The agent adds the binding and revision to the journal entry. It ignores a report for an unknown or already ended `playbackId` and still returns 204, so a retry is safe.
-- The renderer retries a report after a connection error, in order, and drops it after a 400.
-- Only the newest state connection counts. When one opens, the agent closes the previous connection, records any open playback as interrupted at its last reported `playedMs`, and sends a state with a new `playbackId`.
+1. The agent creates a `playId` for every play, even when one item repeats. It is also the playback event ID.
+2. The renderer sends the first progress report as soon as the media is visible. The agent records the actual start as the time of the first report for the play, less its `playedMs`.
+3. The renderer sends one outcome. `completed` means the full `durationMs` was shown. `interrupted` means a new state, `until` or a missing state ended it first. `failed` means the file did not load or decode.
+4. After `completed` or `failed` the agent sends a state with the next item. The renderer keeps the last picture until then, or branding after a failure. It does not repeat the item.
+
+- `playedMs` is the time shown, limited to `durationMs`. For a clip it follows the decoder position. The renderer stops at `durationMs` even if the decoder runs longer.
+- The agent ignores an outcome for an unknown or finished `playId` and still returns 204. The renderer can therefore retry after a connection error. It does not retry after 400.
+- Only the newest state connection counts. When one opens, the agent closes the previous one, records an open play as interrupted at its last reported `playedMs`, and sends a state with a new `playId`.
 
 ## Progress
 
-The renderer sends `progress` at least every 5 seconds, including on a slate. The supervisor treats rendering as stalled when no changed `frames` value arrives for 30 seconds. If `frames` changes while `playedMs` does not, the media is stalled, not the renderer. Progress describes renderer activity only. It does not show that a panel is lit or that anyone is watching.
+- The renderer sends progress from an animation frame callback, so a page that stops rendering also stops reporting.
+- Without media, `playId` is `null` and `playedMs` is 0. While the renderer shows its own slate, `sequence` is `null`, so that time never counts as confirmed content.
+- If reports continue but `playedMs` stands still, the media is stalled, not the renderer.
+- Progress describes renderer activity only. It does not show that a panel is lit or that anyone is watching.
 
 ## Security
 
-- The agent listens on a loopback address only. It rejects a request whose `Host` is not its own address and port, and a report whose `Origin` is not its own origin or whose content type is not `application/json`. It sends no CORS headers.
+- The agent listens on a loopback address only and rejects a request whose `Host` is not its own address and port.
+- If `Origin` is present, it must be the agent's own origin on every route. Browsers omit it on same-origin GET requests, so a GET without it is accepted. A POST must have it and use the content type `application/json`. The agent sends no CORS headers.
 - The page uses this policy, and the kiosk blocks navigation to any other origin:
 
   ```text
@@ -88,5 +102,5 @@ The renderer sends `progress` at least every 5 seconds, including on a slate. Th
   form-action 'none'; frame-ancestors 'none'
   ```
 
-- The contract has no field for tokens, keys, signatures, the binding or the generation. Unknown fields are rejected, and a test lists every permitted field. The agent must build a state from the fields it needs and never forward the manifest or its own configuration.
+- The contract has no field for tokens, keys, signatures, the binding or the generation. Unknown fields are rejected, and a test lists every permitted field. The agent builds a state from the fields it needs and never forwards the manifest or its configuration.
 - All text is untrusted and is rendered as plain text.

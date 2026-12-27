@@ -93,6 +93,65 @@
       "digest": "32e81230b7ce2e02115fb0bd34d987554d8ee6f449e363e231692519ab87397a",
       "position": 0,
       "durationMs": 10000
+    },
+    {
+      "id": "5b0c6f1c-9a43-4b7e-8a57-0d9a4d1f2c22",
+      "kind": "feed",
+      "feed": "weather",
+      "source": "synthetic-weather",
+      "attribution": "Dados sintéticos",
+      "observedAt": "2027-04-01T11:45:00Z",
+      "fetchedAt": "2027-04-01T11:59:00Z",
+      "delayMinutes": 0,
+      "expiry": "2027-04-01T13:45:00Z",
+      "values": [
+        {
+          "location": "São Paulo",
+          "temperatureCelsius": 22.5,
+          "highCelsius": 27,
+          "lowCelsius": null,
+          "condition": "partly-cloudy"
+        }
+      ]
+    },
+    {
+      "id": "c1a7e0d2-4b38-4d6f-9f15-8e2b7a6c5d40",
+      "kind": "feed",
+      "feed": "headlines",
+      "source": "synthetic-headlines",
+      "attribution": "Dados sintéticos",
+      "observedAt": "2027-04-01T11:50:00Z",
+      "fetchedAt": "2027-04-01T11:59:00Z",
+      "delayMinutes": 0,
+      "expiry": "2027-04-01T13:50:00Z",
+      "values": [
+        {
+          "text": "Manchete sintética para testes",
+          "language": "pt-BR",
+          "publishedAt": "2027-04-01T11:40:00Z"
+        }
+      ]
+    },
+    {
+      "id": "7d2e9b3a-1c54-4e8a-b6f0-3a9d8c7e1f52",
+      "kind": "feed",
+      "feed": "equities",
+      "source": "synthetic-equities",
+      "attribution": "Dados sintéticos",
+      "observedAt": "2027-04-01T11:43:00Z",
+      "fetchedAt": "2027-04-01T11:59:00Z",
+      "delayMinutes": 15,
+      "expiry": "2027-04-01T12:13:00Z",
+      "values": [
+        {
+          "symbol": "EXMP3",
+          "name": "Example Company",
+          "exchange": "Example Exchange",
+          "currency": "BRL",
+          "value": "12.34",
+          "changePercent": "-0.50"
+        }
+      ]
     }
   ]
 }

@@ -49,9 +49,22 @@ const video = {
 const feed = {
   id: '5b0c6f1c-9a43-4b7e-8a57-0d9a4d1f2c22',
   kind: 'feed',
+  feed: 'weather',
   source: 'synthetic-weather',
+  attribution: 'Synthetic data',
   observedAt: start,
-  expiry: end,
+  fetchedAt: start,
+  delayMinutes: 0,
+  expiry: '2027-04-02T14:00:00Z',
+  values: [
+    {
+      location: 'Example City',
+      temperatureCelsius: 22.5,
+      highCelsius: null,
+      lowCelsius: null,
+      condition: 'rain',
+    },
+  ],
 };
 const stillAsset = { digest: still, byteLength: 1024, mimeType: 'image/png' };
 const clipAsset = { digest: clip, byteLength: 2048, mimeType: 'video/mp4' };
@@ -263,7 +276,6 @@ describe('manifestPayloadSchema', () => {
     ['a blank title', { ...notice, title: ' ' }, 'title'],
     ['a 61 character title', { ...notice, title: 'a'.repeat(61) }, 'title'],
     ['a 241 character body', { ...notice, body: 'a'.repeat(241) }, 'body'],
-    ['a feed expiring at observation', { ...feed, expiry: start }, 'expiry'],
     ['an unknown kind', { ...notice, kind: 'webpage' }, 'kind'],
   ])('rejects an item with %s', (_name, item, field) => {
     expect(check({ ...plain, items: [item] })).toEqual([`items.0.${field}`]);

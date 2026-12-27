@@ -16,6 +16,7 @@
 | POST `/v1/outcome` | Play ID, `completed`, `interrupted` or `failed`, and played milliseconds |
 
 - A display state holds a sequence number, current instant, `until`, locale, time zone, template and mode. The mode is `slate`, `priority` or `normal`. A slate carries no venue content. The other modes carry branding, the visible notice, the current media with its play ID, and feeds.
-- `until` is the instant at which the content must change. The renderer hides the content at that time by itself, and shows the bundled slate after three seconds without a state. A stopped agent therefore cannot keep expired content on screen.
+- `until` is the instant at which the content must change. The renderer hides the content at that time by itself, and shows the bundled slate after three seconds without a state. It measures both on a monotonic timer from the state's current instant, not on Chromium's clock. A stopped agent therefore cannot keep expired content on screen.
 - The agent journals outcomes by play ID, so a repeated message has no effect. Missing progress triggers the restart rule in [setup](../setup.md#lab-baseline).
-- The agent accepts only its own loopback host and origin on every route.
+- The agent accepts only its own loopback host and origin on every route. A same-origin GET without an `Origin` header is legitimate and accepted.
+- The [player loopback contract](../player-loopback.md) gives the message details.
