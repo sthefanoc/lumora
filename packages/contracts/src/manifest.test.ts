@@ -94,6 +94,10 @@ const plain = {
 
 const check = (value: unknown) => problems(manifestPayloadSchema, value);
 
+it('limits the payload to 1 MiB', () => {
+  expect(MANIFEST_MAX_BYTES).toBe(1_048_576);
+});
+
 describe('manifestPayloadSchema', () => {
   it('accepts the example in docs/architecture.md', () => {
     const doc = readFileSync(
@@ -118,6 +122,15 @@ describe('manifestPayloadSchema', () => {
   it.each([
     ['every kind of item', payload],
     ['no items', plain],
+    ['the lowest generation', { ...plain, generation: 1 }],
+    [
+      'a one byte JPEG still',
+      {
+        ...plain,
+        assets: [{ ...stillAsset, byteLength: 1, mimeType: 'image/jpeg' }],
+        items: [image],
+      },
+    ],
     ['the highest generation', { ...plain, generation: 2 ** 53 - 1 }],
     ['weekly hours', { ...plain, hours: [opening, { ...opening, day: 7 }] }],
     [
@@ -187,7 +200,7 @@ describe('manifestPayloadSchema', () => {
     ['an empty lease', { validUntil: payload.issuedAt }, 'validUntil'],
     [
       'a lease over 96 hours',
-      { validUntil: '2027-04-05T12:00:01Z' },
+      { validUntil: '2027-04-05T12:00:00.001Z' },
       'validUntil',
     ],
     ['an offset', { issuedAt: '2027-04-01T09:00:00-03:00' }, 'issuedAt'],
@@ -231,6 +244,12 @@ describe('manifestPayloadSchema', () => {
     ],
     ['an unused asset', { assets: [stillAsset] }, 'assets.0'],
     ['an unknown field', { extra: true }, ''],
+    ['minute 60', { hours: [{ ...opening, open: '08:60' }] }, 'hours.0.open'],
+    [
+      'an item ID repeated in upper case',
+      { items: [notice, { ...notice, id: notice.id.toUpperCase() }] },
+      'items.1.id',
+    ],
     ['a duplicate item ID', { items: [notice, notice] }, 'items.1.id'],
     ['media without its asset', { items: [image] }, 'items.0.digest'],
     [
@@ -308,6 +327,18 @@ describe('manifestPayloadSchema', () => {
       `items.0.${field}`,
     ]);
   });
+});
+
+it.each(['image/jpeg', 'image/png'])('fixes a %s still at 10 s', (mimeType) => {
+  const assets = [{ ...stillAsset, mimeType }];
+  const durations = [9_999, 10_000, 10_001].map((durationMs) =>
+    check({ ...plain, assets, items: [{ ...image, durationMs }] }),
+  );
+  expect(durations).toEqual([
+    ['items.0.durationMs'],
+    [],
+    ['items.0.durationMs'],
+  ]);
 });
 
 describe('manifestHeaderSchema', () => {

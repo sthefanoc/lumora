@@ -43,7 +43,7 @@
 | `priority` | One notice over the full layout. `media` is `null` and `feeds` is empty. |
 | `normal` | The portrait template. Branding fills the notice or media region when it is `null`. The notice region expands when `feeds` is empty. |
 
-- `sequence` increases with every change. The repeat sent each second keeps the number and updates `now`. The renderer accepts any number on a new connection, because the count can restart with the agent.
+- `sequence` starts at a random number below 2^52 in each agent run, so a report about an earlier run cannot match a new state. It increases with every change. The repeat sent each second keeps the number and updates `now`. The renderer accepts any number on a new connection.
 - `until` is the earliest end among the lease, the operating interval and everything in the state. Notice rotation, the next media item and an item that is about to start do not affect it. The agent announces those with a new state.
 - A slate without a valid set uses the last known locale and time zone, or `pt-BR` and `UTC`.
 - `source` and `fetchedAt` of a feed are never displayed.
@@ -52,7 +52,7 @@
 
 The renderer never reads its own wall clock. On each state it notes a monotonic time, such as `performance.now()`.
 
-- It hides the content when `until` minus `now` has passed on the monotonic timer since the state arrived, unless a newer state arrived first. It then shows the bundled slate.
+- When `until` minus `now` has passed on that timer since the state arrived, it waits 500 ms for a new state and keeps the current picture meanwhile. If none arrives, it shows the bundled slate. The agent sends the new state at `until`, so the slate appears only when the agent has failed, and content still ends within one second.
 - It shows the bundled slate before the first state, after three seconds without a state, and when a state is invalid.
 - It derives the displayed venue clock from `now` and the same timer.
 
@@ -74,20 +74,35 @@ The renderer never reads its own wall clock. On each state it notes a monotonic 
 }
 ```
 
-1. The agent creates a `playId` for every play, even when one item repeats. It is also the playback event ID.
-2. The renderer sends the first progress report as soon as the media is visible. The agent records the actual start as the time of the first report for the play, less its `playedMs`.
-3. The renderer sends one outcome. `completed` means the full `durationMs` was shown. `interrupted` means a new state, `until` or a missing state ended it first. `failed` means the file did not load or decode.
-4. After `completed` or `failed` the agent sends a state with the next item. The renderer keeps the last picture until then, or branding after a failure. It does not repeat the item.
+The agent decides what plays and when a play is over. The renderer plays the media in the state and reports what happened.
 
-- `playedMs` is the time shown, limited to `durationMs`. For a clip it follows the decoder position. The renderer stops at `durationMs` even if the decoder runs longer.
-- The agent ignores an outcome for an unknown or finished `playId` and still returns 204. The renderer can therefore retry after a connection error. It does not retry after 400.
-- Only the newest state connection counts. When one opens, the agent closes the previous one, records an open play as interrupted at its last reported `playedMs`, and sends a state with a new `playId`.
+### Renderer
+
+- A new `playId` starts a play. A state with the same `playId` continues it without a restart, whatever else changed, such as the notice.
+- It sends the first progress report as soon as the media is visible.
+- It reports one outcome for each play, then never resumes or repeats that `playId`:
+  - `completed`: `playedMs` reached `durationMs`, or the decoder reached the end of the clip. `playedMs` equals `durationMs`.
+  - `interrupted`: a new state no longer has the `playId`, or the renderer switched to its own slate.
+  - `failed`: the file did not load or decode.
+- While the state still names a finished play, it keeps the last picture after `completed` and shows branding otherwise.
+- `playedMs` is the time shown, limited to `durationMs`. For a clip it follows the decoder position. The renderer has no stall detection.
+- It retries a report after a connection error, not after 400.
+
+### Agent
+
+- It creates a new `playId` for every play, even when one item repeats. This is also the playback event ID.
+- It keeps the `playId` in new states while the play is open. As in [decision 0005](decisions/0005-rotation-priority-and-fallback.md), it removes an open play only when its item was removed or expired, a priority notice is eligible, or the screen changes to a slate. The end of a notice or feed never interrupts the media.
+- A play that the agent removed waits up to 5 seconds for its outcome, which is recorded as reported. Without one the agent records `interrupted` with the last reported `playedMs`. The next state does not wait for this.
+- Any outcome for the `playId` in the current state ends the play, including `interrupted`. The agent then sends a state with the next eligible item. An outcome for an unknown `playId`, or one already recorded, changes nothing and returns 204.
+- If no outcome arrives within `durationMs` plus 5 seconds of the first state with the `playId`, the agent ends the play itself with the last reported `playedMs`, or 0, and sends the next item. This covers a stalled decoder, a file that never loads and a lost outcome. It records `failed`, or `interrupted` if no progress report of any kind arrived in the last 10 seconds, because the renderer is then at fault and not the file.
+- The actual start is the time the first report for the play arrived, progress or outcome, less its `playedMs`. Without any report it is the time the agent first sent the `playId`.
+- Only the newest state connection counts. When one opens, the agent closes the previous one, records an open play as interrupted at its last reported `playedMs`, and starts the next item with a new `playId`. It starts no play without a connection.
 
 ## Progress
 
 - The renderer sends progress from an animation frame callback, so a page that stops rendering also stops reporting.
 - Without media, `playId` is `null` and `playedMs` is 0. While the renderer shows its own slate, `sequence` is `null`, so that time never counts as confirmed content.
-- If reports continue but `playedMs` stands still, the media is stalled, not the renderer.
+- The agent counts a report as confirmed content only when its `sequence` belongs to a state with content, not to an agent slate.
 - Progress describes renderer activity only. It does not show that a panel is lit or that anyone is watching.
 
 ## Security
@@ -102,5 +117,6 @@ The renderer never reads its own wall clock. On each state it notes a monotonic 
   form-action 'none'; frame-ancestors 'none'
   ```
 
+- The agent also rejects a request whose `Sec-Fetch-Site` is present and not `same-origin` or `none`. This stops a cross-origin GET without `Origin` from replacing the renderer's connection.
 - The contract has no field for tokens, keys, signatures, the binding or the generation. Unknown fields are rejected, and a test lists every permitted field. The agent builds a state from the fields it needs and never forwards the manifest or its configuration.
 - All text is untrusted and is rendered as plain text.

@@ -155,6 +155,39 @@ describe('feedItemSchema', () => {
     expect(checkValue(feed, { [field]: value })).toEqual([`values.0.${field}`]);
   });
 
+  it.each<[Feed, string, number]>([
+    ['weather', 'location', 40],
+    ['headlines', 'text', 120],
+    ['equities', 'symbol', 40],
+    ['equities', 'name', 40],
+    ['equities', 'exchange', 40],
+    ['indices', 'symbol', 40],
+    ['indices', 'name', 40],
+    ['indices', 'exchange', 40],
+  ])('limits %s %s to %i characters', (feed, field, limit) => {
+    const lengths = [0, 1, limit, limit + 1].map((length) =>
+      checkValue(feed, { [field]: 'a'.repeat(length) }),
+    );
+    const error = [`values.0.${field}`];
+    expect(lengths).toEqual([error, [], [], error]);
+  });
+
+  it('accepts an attribution of 80 characters', () => {
+    expect(check('fx', { attribution: 'a'.repeat(80) })).toEqual([]);
+  });
+
+  it.each([
+    'clear',
+    'partly-cloudy',
+    'cloudy',
+    'fog',
+    'rain',
+    'thunderstorm',
+    'snow',
+  ])('accepts the condition %s', (condition) => {
+    expect(checkValue('weather', { condition })).toEqual([]);
+  });
+
   it('accepts an unknown change', () => {
     expect(checkValue('equities', { changePercent: null })).toEqual([]);
   });

@@ -4,6 +4,11 @@ import { z } from 'zod';
 import {
   displayStateSchema,
   loopbackPaths,
+  PLAY_GRACE_MS,
+  PROGRESS_INTERVAL_MS,
+  STATE_INTERVAL_MS,
+  STATE_TIMEOUT_MS,
+  UNTIL_GRACE_MS,
   outcomeReportSchema,
   progressReportSchema,
 } from './index.ts';
@@ -38,6 +43,22 @@ describe.each(['states', 'progress', 'outcomes'] as const)(
     });
   },
 );
+
+it('fixes the timing both sides rely on', () => {
+  expect({
+    STATE_INTERVAL_MS,
+    STATE_TIMEOUT_MS,
+    UNTIL_GRACE_MS,
+    PLAY_GRACE_MS,
+    PROGRESS_INTERVAL_MS,
+  }).toEqual({
+    STATE_INTERVAL_MS: 1_000,
+    STATE_TIMEOUT_MS: 3_000,
+    UNTIL_GRACE_MS: 500,
+    PLAY_GRACE_MS: 5_000,
+    PROGRESS_INTERVAL_MS: 5_000,
+  });
+});
 
 describe('loopback boundary', () => {
   // Adding a field here is a security decision: the renderer must never

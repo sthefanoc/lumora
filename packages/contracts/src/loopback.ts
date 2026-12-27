@@ -37,11 +37,21 @@ export const loopbackPaths = {
 export const STATE_INTERVAL_MS = 1_000;
 /** The renderer shows its bundled slate after this long without a state. */
 export const STATE_TIMEOUT_MS = 3_000;
+/** Time a new state may take after `until` before the slate appears. */
+export const UNTIL_GRACE_MS = 500;
+/**
+ * Time an outcome may take, after `durationMs` for the current play and after
+ * its removal for a play the agent removed.
+ */
+export const PLAY_GRACE_MS = 5_000;
 /** The renderer reports progress at least this often. */
 export const PROGRESS_INTERVAL_MS = 5_000;
 
 const commonFields = {
-  /** Increases with every change. A repeated state keeps its number. */
+  /**
+   * Starts at a random number in each agent run and increases with every
+   * change. A repeated state keeps its number.
+   */
   sequence: z.int().positive(),
   /** Schedule clock of the agent when it sent the state. */
   now: utcTimestamp,
@@ -52,7 +62,7 @@ const commonFields = {
 
 const contentFields = {
   ...commonFields,
-  /** Instant at which the renderer hides the content by itself. */
+  /** Earliest end of anything in the state. */
   until: utcTimestamp,
   branding: brandingSchema,
 };
@@ -110,7 +120,12 @@ export const normalStateSchema = z
     media: currentMediaSchema.nullable(),
     feeds: z.array(feedItemSchema),
   })
-  .refine(hasTimeLeft, untilError);
+  .refine(hasTimeLeft, untilError)
+  .refine(
+    ({ until, feeds }) =>
+      feeds.every((feed) => Date.parse(until) <= Date.parse(feed.expiry)),
+    { path: ['until'], error: 'until must not be after a feed expiry' },
+  );
 
 export const displayStateSchema = z.discriminatedUnion('mode', [
   slateStateSchema,
@@ -130,6 +145,10 @@ export const progressReportSchema = z
   .refine((report) => report.playId !== null || report.playedMs === 0, {
     path: ['playedMs'],
     error: 'Expected 0 without a play ID',
+  })
+  .refine((report) => report.sequence !== null || report.playId === null, {
+    path: ['playId'],
+    error: 'Expected null while the renderer shows its own slate',
   });
 
 export const outcomeReportSchema = z.strictObject({

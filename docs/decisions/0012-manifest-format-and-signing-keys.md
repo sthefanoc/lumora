@@ -51,7 +51,7 @@ All fields are required. `null` is allowed only where stated.
 ### Markup in notices
 
 - Text contains markup when it matches `<[A-Za-z/!?]`, which covers tags, closing tags, comments and declarations. `5 < 10` and `<3` are accepted. Entities, Markdown and URLs are not markup and appear literally.
-- A title is one line. A body may contain line feeds. Other control characters are rejected in both.
+- A title is one line. A body may contain line feeds. Other control characters are rejected in both, as are U+2028, U+2029 and the bidirectional controls U+202A to U+202E and U+2066 to U+2069.
 - The API rejects a violation with 422 and `markup_not_allowed` or `control_character_not_allowed` when a draft is saved. Console and API share this check through the draft schema in `packages/contracts`.
 - The manifest schema does not repeat it. A stricter player rule would discard a whole signed schedule because of one item. The player always renders text as plain text, which is the security control.
 
