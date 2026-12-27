@@ -1,0 +1,151 @@
+/* Contrast of every text style is at least 4.5:1. Browser tests measure it. */
+
+@font-face {
+  font-family: 'Lumora Sans';
+  font-weight: 400;
+  font-display: block;
+  src: url('@fontsource/noto-sans/files/noto-sans-latin-ext-400-normal.woff2')
+    format('woff2');
+}
+
+/* The later rule wins for the characters in its range. */
+@font-face {
+  font-family: 'Lumora Sans';
+  font-weight: 400;
+  font-display: block;
+  src: url('@fontsource/noto-sans/files/noto-sans-latin-400-normal.woff2')
+    format('woff2');
+  unicode-range:
+    U+20-7E, U+A0-FF, U+131, U+152-153, U+2C6, U+2DA, U+2DC, U+2013-2014,
+    U+2018-201A, U+201C-201E, U+2022, U+2026, U+2039-203A, U+20AC, U+2122,
+    U+2212;
+}
+
+@font-face {
+  font-family: 'Lumora Sans';
+  font-weight: 700;
+  font-display: block;
+  src: url('@fontsource/noto-sans/files/noto-sans-latin-ext-700-normal.woff2')
+    format('woff2');
+}
+
+@font-face {
+  font-family: 'Lumora Sans';
+  font-weight: 700;
+  font-display: block;
+  src: url('@fontsource/noto-sans/files/noto-sans-latin-700-normal.woff2')
+    format('woff2');
+  unicode-range:
+    U+20-7E, U+A0-FF, U+131, U+152-153, U+2C6, U+2DA, U+2DC, U+2013-2014,
+    U+2018-201A, U+201C-201E, U+2022, U+2026, U+2039-203A, U+20AC, U+2122,
+    U+2212;
+}
+
+.lumora-display {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: 1080px;
+  height: 1920px;
+  overflow: hidden;
+  background: #14202b;
+  color: #f4f6f8;
+  font-family: 'Lumora Sans', sans-serif;
+  /* Text widths must equal the sums that text.ts calculates. */
+  font-kerning: none;
+  font-variant-ligatures: none;
+  text-rendering: geometricPrecision;
+  letter-spacing: 0;
+}
+
+.lumora-display * {
+  box-sizing: border-box;
+  margin: 0;
+}
+
+.lumora-display .line {
+  display: block;
+  white-space: pre;
+}
+
+/* A percentage padding refers to the width, also at the top and bottom. */
+.lumora-display .region {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 0 5%;
+  overflow: hidden;
+}
+
+.lumora-display .header {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.lumora-display .clock {
+  text-align: right;
+}
+
+.lumora-display .media {
+  background: #0d151d;
+}
+
+.lumora-display .notice {
+  background: #f4f1ea;
+  color: #14202b;
+}
+
+.lumora-display .headlines {
+  background: #1f3345;
+}
+
+.lumora-display .branding {
+  text-align: center;
+}
+
+.lumora-display .branding img {
+  width: 720px;
+  height: 480px;
+  object-fit: contain;
+}
+
+.lumora-display.priority {
+  justify-content: space-between;
+  padding: 96px 54px;
+  background: #ffd23f;
+  color: #14202b;
+}
+
+.lumora-display .priority-label {
+  height: 112px;
+  background: #14202b;
+  color: #ffd23f;
+  font-size: 64px;
+  font-weight: 700;
+  line-height: 112px;
+  text-align: center;
+}
+
+.lumora-display .priority-venue {
+  text-align: center;
+}
+
+.lumora-display.slate {
+  align-items: center;
+  justify-content: center;
+  gap: 48px;
+  padding: 0 108px;
+  font-size: 52px;
+  line-height: 72px;
+  text-align: center;
+}
+
+.lumora-display .slate-mark {
+  width: 160px;
+  height: 12px;
+  border-radius: 6px;
+  background: #5f7d96;
+}
