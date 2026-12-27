@@ -47,6 +47,7 @@ import { createClip, createStill, digestOf, ffprobe } from './testing.ts';
 
 // Everything is real: PostgreSQL with the worker's role, storage, sandbox and
 // codecs. The superuser connection prepares rows, moves time and reads results.
+// Stored times are rounded to milliseconds, so "due now" is one second ago.
 
 vi.setConfig({ testTimeout: 60_000 });
 
@@ -158,7 +159,7 @@ async function addAsset(
     ],
   );
   await admin.query(
-    `INSERT INTO jobs (organization_id, kind, subject_id) VALUES ($1, $2, $3)`,
+    `INSERT INTO jobs (organization_id, kind, subject_id, run_at) VALUES ($1, $2, $3, now() - interval '1 second')`,
     [organization, options.kind ?? 'asset.process', id],
   );
   const stored = options.stored ?? file;
@@ -356,7 +357,7 @@ describe('processing', () => {
         upload: async (...file) => {
           await storage.upload(...file);
           await admin.query(
-            'UPDATE assets SET rights_expire_at = now() WHERE id = $1',
+            `UPDATE assets SET rights_expire_at = now() - interval '1 second' WHERE id = $1`,
             [meanwhile.id],
           );
         },
@@ -382,10 +383,10 @@ describe('failures of the surroundings', () => {
       due: 30,
     });
     expect(await work()).toBe(false);
-    await admin.query(`UPDATE jobs SET run_at = now()`);
+    await admin.query(`UPDATE jobs SET run_at = now() - interval '1 second'`);
     await work({ storage: away });
     expect(await readJob(asset)).toMatchObject({ attempts: 2, due: 60 });
-    await admin.query(`UPDATE jobs SET run_at = now()`);
+    await admin.query(`UPDATE jobs SET run_at = now() - interval '1 second'`);
     await work();
     expect(await read(asset)).toMatchObject({ state: 'ready' });
     expect([1, 2, 5, 100].map(retryDelay)).toEqual([
@@ -401,7 +402,7 @@ describe('failures of the surroundings', () => {
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
       await work({ storage: away });
       expect(await read(asset)).toMatchObject({ state: 'processing' });
-      await admin.query(`UPDATE jobs SET run_at = now()`);
+      await admin.query(`UPDATE jobs SET run_at = now() - interval '1 second'`);
     }
     await work();
     expect(await read(asset)).toMatchObject({
@@ -574,12 +575,12 @@ describe('cleaning', () => {
     const foreign = mediaKey(organizations[1]!, id, 'f'.repeat(64));
     await put(foreign, image);
     await admin.query(
-      `INSERT INTO jobs (organization_id, kind, subject_id) VALUES ($1, 'asset.clean', $2)`,
+      `INSERT INTO jobs (organization_id, kind, subject_id, run_at) VALUES ($1, 'asset.clean', $2, now() - interval '1 second')`,
       [organization, id],
     );
     // Also when its rights have ended: published manifests can refer to it.
     await admin.query(
-      `UPDATE assets SET rights_expire_at = now() WHERE id = $1`,
+      `UPDATE assets SET rights_expire_at = now() - interval '1 second' WHERE id = $1`,
       [id],
     );
     await work();
@@ -617,12 +618,13 @@ describe('cleaning', () => {
     const asset = await addAsset(image, { ...clean, state: 'uploading' });
     await work({ storage: away });
     expect(await readJob(asset)).toMatchObject({ attempts: 1, due: 30 });
-    await admin.query('UPDATE jobs SET attempts = $1, run_at = now()', [
-      MAX_ATTEMPTS,
-    ]);
+    await admin.query(
+      `UPDATE jobs SET attempts = $1, run_at = now() - interval '1 second'`,
+      [MAX_ATTEMPTS],
+    );
     await work({ storage: away });
     expect(await readJob(asset)).toMatchObject({ attempts: 0, due: 3600 });
-    await admin.query('UPDATE jobs SET run_at = now()');
+    await admin.query(`UPDATE jobs SET run_at = now() - interval '1 second'`);
     await work();
     expect(await source(asset)).toBeNull();
     expect(await readJob(asset)).toBeUndefined();

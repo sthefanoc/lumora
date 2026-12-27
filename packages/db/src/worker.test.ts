@@ -15,7 +15,8 @@ import { tables } from './tables.ts';
 import { createTestDatabase, type TestDatabase } from './testing.ts';
 
 // Every query runs as the role of the worker. The superuser connection only
-// prepares rows, moves time and reads results.
+// prepares rows, moves time and reads results. Stored times are rounded to
+// milliseconds, so jobs that are due now were due one second ago.
 
 const kinds = ['asset.process'] as const;
 
@@ -68,7 +69,7 @@ const addAsset = (organization: string, id: string) =>
     [organization, id, 'a'.repeat(64)],
   );
 
-const addJob = ({ id, asset }: Tenant, age = '0 seconds') =>
+const addJob = ({ id, asset }: Tenant, age = '1 second') =>
   admin.query(
     `INSERT INTO jobs (organization_id, kind, subject_id, run_at)
      VALUES ($1, 'asset.process', $2, now() - $3::interval)`,
@@ -171,7 +172,7 @@ describe('claim_job', () => {
         `SELECT * FROM app.claim_job('{asset.process}')`,
         'SELECT app.worker_organization_id()',
         'SELECT lease_token FROM jobs',
-        `UPDATE jobs SET run_at = now()`,
+        `UPDATE jobs SET run_at = now() - interval '1 second'`,
         'DELETE FROM jobs',
       ]) {
         await expect(api.query(sql)).rejects.toThrow('permission denied');
@@ -219,7 +220,7 @@ describe('worker context', () => {
       }
       for (const sql of [
         `UPDATE assets SET state = 'failed', failure_code = 'x'`,
-        'UPDATE jobs SET run_at = now()',
+        `UPDATE jobs SET run_at = now() - interval '1 second'`,
         'DELETE FROM jobs',
       ]) {
         const { rowCount } = await query(settings, sql);
@@ -345,7 +346,7 @@ describe('withJob', () => {
       postponeJob(transaction, job, { delayMs: 60_000, attempts: 0 }),
     );
     expect(await claimJob(database, kinds)).toBeNull();
-    await admin.query('UPDATE jobs SET run_at = now()');
+    await admin.query(`UPDATE jobs SET run_at = now() - interval '1 second'`);
     expect(await claim()).toMatchObject({ id: job.id, attempt: 1 });
   });
 });
