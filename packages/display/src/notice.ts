@@ -45,7 +45,8 @@ export interface NoticeLayout extends NoticeScale {
 
 /** Height left for the text of a priority notice. */
 export const PRIORITY_LABEL_HEIGHT = 160;
-export const PRIORITY_FOOTER_HEIGHT = 160;
+/** Eight lines of 46, enough for the widest venue name. */
+export const PRIORITY_FOOTER_HEIGHT = 368;
 const priorityHeight =
   insideInset(CANVAS.height) - PRIORITY_LABEL_HEIGHT - PRIORITY_FOOTER_HEIGHT;
 

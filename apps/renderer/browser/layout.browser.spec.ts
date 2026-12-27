@@ -1,5 +1,9 @@
 import type { FeedItem } from '@lumora/contracts';
-import { measureText } from '../../../packages/display/src/text.ts';
+import { fontWidths } from '../../../packages/display/src/font-widths.ts';
+import {
+  measureText,
+  normalizeText,
+} from '../../../packages/display/src/text.ts';
 import type { Page } from '@playwright/test';
 import {
   expect,
@@ -293,9 +297,8 @@ for (const locale of LOCALES) {
     expect([...seen.get('headlines')!]).toEqual(
       expect.arrayContaining([...words(fill(120)), ...words(fill(80))]),
     );
-    expect([...seen.get('quotes')!]).toEqual(
-      expect.arrayContaining([...words(fill(40)), ...words(fill(80)), 'BRL']),
-    );
+    // The disclosure of this price cannot fit, so the price is not shown.
+    expect([...seen.get('quotes')!].join('')).toBe('');
   });
 }
 
@@ -379,4 +382,71 @@ test('renders authored text as plain text', async ({ agent, screen }) => {
   await expect(screen.locator('img, b')).toHaveCount(0);
   await expect(screen).toHaveTitle('Lumora');
   await expectReadable(screen);
+});
+
+test('draws every bundled character at its calculated width', async ({
+  agent,
+  screen,
+}) => {
+  agent.send(normal());
+  await expect(screen.locator('.notice')).toBeVisible();
+  for (const weight of [400, 700] as const) {
+    const samples = Object.values(fontWidths[weight])
+      .flatMap((characters) => [...characters])
+      // Layout replaces the others before it draws them.
+      .filter((character) => normalizeText(character) === character)
+      .map((character) => `n${character}n`);
+    expect(samples.length).toBeGreaterThan(700);
+    const drawn = await screen.evaluate(
+      async ({ samples, weight }) => {
+        await Promise.all([...document.fonts].map((face) => face.load()));
+        const parent = document.querySelector('.lumora-display')!;
+        const spans = samples.map((sample) => {
+          const span = document.createElement('span');
+          span.textContent = sample;
+          span.style.cssText = `position:absolute;white-space:pre;font-size:100px;font-weight:${weight}`;
+          return span;
+        });
+        parent.append(...spans);
+        const widths = spans.map((span) => span.getBoundingClientRect().width);
+        spans.forEach((span) => span.remove());
+        return widths;
+      },
+      { samples, weight },
+    );
+    const wrong = samples.filter(
+      (sample, index) =>
+        Math.abs(measureText(sample, { weight, size: 100 }) - drawn[index]!) >
+        0.2,
+    );
+    expect(wrong).toEqual([]);
+  }
+});
+
+test('fits the widest venue names and symbols', async ({ agent, screen }) => {
+  for (const character of ['W', '⸻', '🛗']) {
+    const branding = { name: character.repeat(60), logoDigest: null };
+    const state = {
+      branding,
+      feeds: feedsOf('en'),
+      until: '2027-04-01T12:10:00Z',
+    };
+    agent.send(normal(state));
+    await expect(screen.locator('.notice .branding')).toContainText(character);
+    await expect
+      .poll(() => agent.progress.at(-1)?.sequence)
+      .toBe(agent.sequence);
+    expect(await regions(screen)).toContainEqual(['notice', 1056, 480, 1080]);
+    await expectReadable(screen);
+
+    agent.send({
+      ...normal({ branding }),
+      mode: 'priority',
+      media: null,
+      feeds: [],
+      notice: { title: character.repeat(60), body: character.repeat(240) },
+    });
+    await expect(screen.locator('.priority')).toBeVisible();
+    await expectReadable(screen);
+  }
 });

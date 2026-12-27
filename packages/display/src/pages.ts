@@ -135,20 +135,19 @@ function pagesOf(
         lines(FEED_TEXT, provenance),
         region,
       );
-    case 'fx':
-      return paginate(
-        feed.values.map(({ base, quote, value, changePercent }) =>
-          lines(STRONG_TEXT, [
-            translate('exchangeRate', {
-              base,
-              value: format.money(value, quote),
-            }),
-            ...change(changePercent),
-          ]),
-        ),
-        lines(FEED_TEXT, provenance),
-        region,
+    case 'fx': {
+      const footer = lines(FEED_TEXT, provenance);
+      const rates = feed.values.map(({ base, quote, value, changePercent }) => [
+        translate('exchangeRate', { base, value: format.money(value, quote) }),
+        ...change(changePercent),
+      ]);
+      const groups = rates.map((rate) => lines(STRONG_TEXT, rate));
+      if (groups.every((group) => group.length + footer.length <= region.lines))
+        return paginate(groups, footer, region);
+      return rates.flatMap((rate) =>
+        firstFitting([lines(FEED_TEXT, [...rate, ...provenance])], region),
       );
+    }
     case 'equities':
     case 'indices':
       return feed.values.flatMap((value) => {
@@ -158,19 +157,30 @@ function pagesOf(
             : format.number(value.value),
           ...change(value.changePercent),
         ];
-        const footer = lines(FEED_TEXT, [value.exchange, ...provenance]);
-        const named = [
-          ...lines(STRONG_TEXT, [value.symbol, value.name]),
-          ...lines(STRONG_TEXT, price),
-        ];
-        // The price matters more than the name when space is short.
-        const quote =
-          named.length + footer.length <= region.lines
-            ? named
-            : lines(STRONG_TEXT, [value.symbol, ...price]);
-        return paginate([quote], footer, region);
+        const disclosure = [value.exchange, ...provenance];
+        const footer = lines(FEED_TEXT, disclosure);
+        return firstFitting(
+          [
+            [
+              ...lines(STRONG_TEXT, [value.symbol, value.name]),
+              ...lines(STRONG_TEXT, price),
+              ...footer,
+            ],
+            [...lines(STRONG_TEXT, [value.symbol, ...price]), ...footer],
+            lines(FEED_TEXT, [value.symbol, ...price, ...disclosure]),
+          ],
+          region,
+        );
       });
   }
+}
+
+/**
+ * A price never appears without its source, time and delay. It stays hidden
+ * when they do not fit on the same page in any arrangement.
+ */
+function firstFitting(arrangements: Page[], region: Region): Page[] {
+  return arrangements.filter((page) => page.length <= region.lines).slice(0, 1);
 }
 
 /** States the direction in words, never by a sign or color alone. */
