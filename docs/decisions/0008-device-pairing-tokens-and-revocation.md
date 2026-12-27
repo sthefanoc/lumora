@@ -9,6 +9,7 @@
 - The binding stays pending for up to one hour. Device and console both show the first 16 bytes of the public key's SHA-256 digest, as eight groups of four hexadecimal characters. An administrator compares them and confirms.
 - Confirming a replacement revokes the screen's previous binding in the same transaction.
 - A binding that nobody confirms in time cannot authenticate or be confirmed. The device then receives `invalid_token`, because only a revocation may remove its content.
+- The API refuses a public key of small order or in a non-canonical form. Anyone could sign with some of those keys.
 - Keys are rotated by pairing again. Every pairing needs a new key, and the API refuses one that it has seen.
 
 **Authentication.**
@@ -34,6 +35,8 @@ lumora-device-auth-v1
 | Pairing claims | 10 per minute per source address |
 | Challenges and token requests | 600 per minute per source address |
 | Tokens issued after a valid signature | 10 per minute per binding |
+| Heartbeats | 10 per minute per binding |
+| Uploads of up to 100 playback events | 120 per minute per binding |
 | Failed human authentication | 30 per minute per source address |
 
 A limit applies to any 60 seconds. Refused requests do not count. A failed sign-in above the limit gets 429 instead of 401, but a valid token always works. Signed tokens cannot be guessed, and people who share an address must not lock each other out.
@@ -45,5 +48,5 @@ No limit counts unauthenticated requests against a binding, and a new challenge 
 - Download URLs last at most five minutes. A URL issued just before revocation can work for that time. No new URL is issued afterwards.
 - A connected player that receives `binding_revoked` removes its schedule, media and queued events, then shows the slate. Any other authentication failure keeps cached content, so a faulty restore cannot blank the fleet.
 - A disconnected revoked player can show content until its lease ends, at most 96 hours.
-- Events still queued on a revoked device are lost. Revoked bindings have no exception, because T04 requires every new request to fail. The API marks reporting for the screen incomplete from the last acknowledged event to the revocation. Missing plays are not charged.
+- Events still queued on a revoked device are lost. Revoked bindings have no exception, because T04 requires every new request to fail. The API marks reporting for the screen incomplete from the last acknowledged event to the revocation. An event with an impossible time does not count as acknowledged here. Missing plays are not charged.
 - For a planned replacement, the heartbeat reports the number of queued events. The console warns before confirmation when it is not zero or contact is stale.

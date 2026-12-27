@@ -19,6 +19,8 @@ The API reads environment variables at start and refuses an invalid configuratio
 | `RATE_LIMIT_CLAIMS` | Pairing claims per minute and source address, 10 by default |
 | `RATE_LIMIT_DEVICE_AUTHENTICATION` | Challenges and token requests per minute and source address, 600 by default |
 | `RATE_LIMIT_DEVICE_TOKENS` | Tokens issued per minute and binding, 10 by default |
+| `RATE_LIMIT_EVENT_BATCHES` | Uploads of playback events per minute and binding, 120 by default |
+| `RATE_LIMIT_HEARTBEATS` | Heartbeats per minute and binding, 10 by default |
 | `RATE_LIMIT_FAILED_SIGN_INS` | Failed sign-ins of people per minute and source address, 30 by default |
 
 - The test issuer signs in anyone, so only `development` can use it. Staging and production need HTTPS and a public host name for the issuer and console. Development accepts loopback addresses only, including its own.
@@ -32,7 +34,7 @@ The API reads environment variables at start and refuses an invalid configuratio
 An exceeded limit answers 429 with `rate_limited` and the seconds to wait in `Retry-After`. [Decision 0008](decisions/0008-device-pairing-tokens-and-revocation.md) sets the defaults.
 
 - **Behind a proxy, set `TRUSTED_PROXIES`.** Otherwise every client shares the address of the proxy, and one client can use up the limits of all. The API believes `X-Forwarded-For` only from these addresses.
-- Limits for a source address count in the memory of each API process. With several processes the effective limit is higher, and a restart resets it. The limit for tokens of a binding is in the database and is exact.
+- Only the limit for tokens of a binding is in the database. The others count in the memory of each API process, and a restart resets them. Run [one API process or a shared limiter](device-api.md#rate-limits).
 - An IPv6 network of size /64 counts as one address.
 - A valid token of a person always works, also from an address that has failed too often.
 

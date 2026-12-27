@@ -17,7 +17,7 @@ import {
   redeemChallenge,
   type PrismaClient,
 } from '@lumora/db';
-import { verifyDeviceSignature } from '@lumora/signing';
+import { isDevicePublicKey, verifyDeviceSignature } from '@lumora/signing';
 import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { Public } from '../authentication.ts';
@@ -43,7 +43,9 @@ const bytes = (length: number) =>
 
 const claimSchema = z.strictObject({
   code: z.string().min(1).max(40),
-  publicKey: bytes(32),
+  publicKey: bytes(32).refine((value) =>
+    isDevicePublicKey(Buffer.from(value, 'base64url')),
+  ),
 });
 const challengeSchema = z.strictObject({ bindingId: uuid });
 const tokenSchema = z.strictObject({

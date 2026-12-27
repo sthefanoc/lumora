@@ -11,6 +11,8 @@ This page defines how a player connects, reads its manifest and reports. [Decisi
    { "code": "7K3QX-9MDTA", "publicKey": "<32 bytes, base64url without padding>" }
    ```
 
+   The key must be a point of the curve in its canonical form and not of small order, as every normally created key is. Any other answers 422.
+
    Lowercase, spaces and hyphens in the code are accepted, and `I`, `L` and `O` count as `1`, `1` and `0`. The answer is 201 with `bindingId` and `expiresAt`, one hour later. A code that is unknown, used or expired answers 404.
 3. The device shows the fingerprint of its own key: the first 16 bytes of the SHA-256 digest of the raw public key, as eight groups of four hexadecimal characters.
 4. The administrator compares it with GET `/screens/{id}/bindings` and sends the fingerprint read from the device to POST `/bindings/{id}/confirm`. A different fingerprint answers 422 with `fingerprint_mismatch`. The confirmation revokes the previous binding of the screen and every other pending one.
@@ -72,6 +74,8 @@ POST `/device/heartbeat` every 60 seconds. Every field is required, and unknown 
 | `events.lost` | `null`, or `count`, `from` and `to` of all events dropped since the pairing. It marks reporting incomplete for that time. |
 | `errors` | Up to 50 codes of lowercase letters, digits, `.`, `_` and `-`. Never messages, because they could hold content. |
 
+The API never relies on a device time that cannot be true. A gap from `events.lost` starts at the confirmation when `from` lies before it or in the future, and ends at the heartbeat when `to` does. An activation counts as no earlier than the manifest and no later than the heartbeat. The heartbeat itself keeps the reported values, which are untrusted.
+
 The API logs a warning with `alert.code` in two cases:
 
 - `generation_behind`: the player accepted a higher generation than the server has issued, as after a restore. Run [`advance-generations`](api.md#database-roles) for that screen. The API never adopts the number.
@@ -99,8 +103,33 @@ POST `/device/events` with 1 to 100 events:
 - `outcome` is `completed`, `interrupted` or `failed`. `playedMs` is at most 30,000.
 - The answer is 200 with `acknowledged`, a list of IDs, and `errors`, a list with the `index`, `id` and `fieldErrors` of each refused event.
 - Remove acknowledged events from the queue. Repeat the batch when no answer arrives. An event is stored once, and its first version stays.
+- Send the oldest events first. After a revocation, reporting is incomplete from the latest acknowledged start, so an older event that still waits would go unnoticed.
+- A start more than two minutes before the confirmation or after the server time cannot be true. The event is stored and acknowledged, with the nearest possible time as `started_at` and the reported one in `reported_started_at`. Reports must not charge such a play. It never shortens a reporting gap.
 - An event in `errors` can never succeed. Remove it from the queue and count it in `events.lost`.
 - The API does not check yet that the revision was scheduled on the screen. Reports must do that before they count a play.
+
+## Rate limits
+
+An exceeded limit answers 429 with the seconds to wait in `Retry-After`. Refused requests do not count.
+
+| Request | Default for 60 seconds |
+| --- | --- |
+| Claims | 10 for a source address |
+| Challenges and token requests | 600 for a source address |
+| Tokens issued | 10 for a binding |
+| Heartbeats | 10 for a binding |
+| Event uploads | 120 for a binding |
+
+A device that plays an item every ten seconds queues about 60,500 events in seven days. It uploads them in 605 batches, which takes about five minutes. A full queue of 604,800 events takes about 51 minutes.
+
+**Run one API process, or put a shared limiter in front of several.** Every limit except the one for tokens issued counts in the memory of its process. With several processes each one allows the full number, and a restart starts again at zero.
+
+Limits for a source address need the real address of the client:
+
+- Without a proxy, leave `TRUSTED_PROXIES` empty. The API then ignores `X-Forwarded-For`.
+- Behind a proxy, list the address or network of every proxy in `TRUSTED_PROXIES`, and nothing else. Without it, all clients share one limit. With a network that includes clients, they can choose their address.
+- Each proxy must append the address that connected to it to `X-Forwarded-For`, or replace the header with it. The API uses the last address that is not a trusted proxy.
+- The proxy must send the address without a port. With a port, every connection would count as a new client.
 
 ## Device health for operators
 

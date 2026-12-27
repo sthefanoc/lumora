@@ -9,6 +9,7 @@ import { compactVerify, importJWK } from 'jose';
 import { describe, expect, it } from 'vitest';
 import {
   deviceAuthenticationMessage,
+  isDevicePublicKey,
   keyFingerprint,
   localManifestKey,
   rawPublicKey,
@@ -155,6 +156,49 @@ describe('device signatures', () => {
     expect(() =>
       deviceAuthenticationMessage({ ...challenge, audience: 'a\nb' }),
     ).toThrow('line feed');
+  });
+
+  it('need a key that only its holder can use', () => {
+    for (let index = 0; index < 50; index += 1) {
+      const { publicKey: valid } = generateKeyPairSync('ed25519');
+      expect(isDevicePublicKey(rawPublicKey(valid))).toBe(true);
+    }
+    const p = 2n ** 255n - 19n;
+    const encode = (y: bigint) =>
+      Buffer.from(y.toString(16).padStart(64, '0'), 'hex').reverse();
+    const order8 = Buffer.from(
+      '26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05',
+      'hex',
+    );
+    const minusOrder8 = Buffer.from(
+      'c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a',
+      'hex',
+    );
+    const weak = [
+      ...[0n, 1n, p - 1n].map(encode),
+      order8,
+      minusOrder8,
+      // The same points and others, not in their only valid form.
+      ...[p, p + 1n, p + 3n, 2n ** 255n - 1n].map(encode),
+      // No point has this y.
+      encode(2n),
+    ];
+    for (const key of weak) {
+      const negative = Buffer.from(key);
+      negative[31]! |= 0x80;
+      for (const variant of [key, negative]) {
+        expect([variant.toString('hex'), isDevicePublicKey(variant)]).toEqual([
+          variant.toString('hex'),
+          false,
+        ]);
+      }
+    }
+    expect(isDevicePublicKey(raw.subarray(1))).toBe(false);
+
+    // Why it matters: this signature was made without any private key.
+    const identity = encode(1n);
+    const forged = Buffer.concat([identity, Buffer.alloc(32)]);
+    expect(verifyDeviceSignature(identity, challenge, forged)).toBe(true);
   });
 
   it('show a stable fingerprint of the raw key', () => {

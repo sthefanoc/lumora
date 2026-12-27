@@ -76,24 +76,36 @@ export function addressKey(address: string): string {
   return `${groups.slice(0, 4).join(':')}::/64`;
 }
 
-type Limit = 'claims' | 'deviceAuthentication' | 'failedSignIns';
+type AddressLimit = 'claims' | 'deviceAuthentication' | 'failedSignIns';
+type BindingLimit = 'eventBatches' | 'heartbeats';
 
-/** Limits for each source address. The database counts tokens of a binding. */
+/** Limits in this process. The database counts the tokens of a binding. */
 @Injectable()
 export class RateLimits {
-  readonly #limiters: Record<Limit, RateLimiter>;
+  readonly #limiters: Record<AddressLimit | BindingLimit, RateLimiter>;
 
   constructor(@Inject(CONFIG) { rateLimits }: Config) {
     this.#limiters = {
       claims: new RateLimiter(rateLimits.claims),
       deviceAuthentication: new RateLimiter(rateLimits.deviceAuthentication),
+      eventBatches: new RateLimiter(rateLimits.eventBatches),
       failedSignIns: new RateLimiter(rateLimits.failedSignIns),
+      heartbeats: new RateLimiter(rateLimits.heartbeats),
     };
   }
 
   /** Throws `rate_limited` when the address has used up its limit. */
-  consume(name: Limit, request: FastifyRequest): void {
-    const seconds = this.#limiters[name].consume(addressKey(request.ip));
+  consume(name: AddressLimit, request: FastifyRequest): void {
+    this.#consume(name, addressKey(request.ip));
+  }
+
+  /** Throws `rate_limited` when the device has used up its limit. */
+  consumeForBinding(name: BindingLimit, bindingId: string): void {
+    this.#consume(name, bindingId);
+  }
+
+  #consume(name: AddressLimit | BindingLimit, key: string): void {
+    const seconds = this.#limiters[name].consume(key);
     if (seconds > 0) throw rateLimited(seconds);
   }
 }

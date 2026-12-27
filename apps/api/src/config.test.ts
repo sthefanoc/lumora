@@ -37,6 +37,8 @@ describe('loadConfig', () => {
         claims: 10,
         deviceAuthentication: 600,
         deviceTokens: 10,
+        eventBatches: 120,
+        heartbeats: 10,
         failedSignIns: 30,
       },
     });

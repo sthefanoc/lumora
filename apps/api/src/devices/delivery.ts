@@ -7,6 +7,7 @@ import {
   Post,
   Req,
   Res,
+  UseGuards,
 } from '@nestjs/common';
 import {
   Prisma,
@@ -24,10 +25,18 @@ import {
   heartbeatSchema,
   playbackEventSchema,
 } from './schemas.ts';
-import { DeviceRoutes, requireDevice } from './session.ts';
+import {
+  DeviceLimitGuard,
+  DeviceRoutes,
+  requireDevice,
+  resolveSession,
+} from './session.ts';
 
 /** A larger difference raises an alert (decision 0004). */
 const MAX_CLOCK_DIFFERENCE_MS = 60_000;
+
+/** The drift budget of a device without a network (decision 0004). */
+const MAX_DRIFT_MS = 120_000;
 
 /** For devices with an access token, about their own screen only. */
 @DeviceRoutes()
@@ -53,8 +62,8 @@ export class DeviceController {
       });
       if (!latest) throw new ApiError('manifest_not_available');
       const etag = `"${Buffer.from(latest.payloadDigest).toString('hex')}"`;
-      void reply.header('ETag', etag);
       if (matches(request.headers['if-none-match'], etag)) {
+        void reply.header('ETag', etag);
         void reply.status(304);
         return undefined;
       }
@@ -68,12 +77,14 @@ export class DeviceController {
         },
         select: { jws: true },
       });
+      void reply.header('ETag', etag);
       void reply.header('Content-Type', 'application/jose');
       return jws;
     });
   }
 
   @Post('heartbeat')
+  @UseGuards(DeviceLimitGuard)
   @HttpCode(200)
   heartbeat(
     @Req() request: FastifyRequest,
@@ -143,6 +154,7 @@ export class DeviceController {
   }
 
   @Post('events')
+  @UseGuards(DeviceLimitGuard)
   @HttpCode(200)
   events(
     @Req() request: FastifyRequest,
@@ -181,9 +193,14 @@ export class DeviceController {
 
     return this.#run(request, { write: true }, async (transaction) => {
       if (valid.length > 0) {
+        const period = await findPeriod(transaction, organizationId, bindingId);
+        const plays = valid.map((event) => ({
+          ...event,
+          ...checkStart(event.startedAt, period),
+        }));
         // The first report of a play is final. A repeated one changes nothing.
         await transaction.playbackEvent.createMany({
-          data: valid.map((event) => ({
+          data: plays.map((event) => ({
             ...event,
             organizationId,
             venueId,
@@ -191,13 +208,22 @@ export class DeviceController {
           })),
           skipDuplicates: true,
         });
-        const latest = new Date(
-          Math.max(...valid.map(({ startedAt }) => startedAt.getTime())),
+        // Older events may still wait on the device, so an impossible time does
+        // not count as delivered. Neither does one that is ahead by drift.
+        const delivered = plays.flatMap(({ startedAt, reportedStartedAt }) =>
+          reportedStartedAt
+            ? []
+            : startedAt > period.now
+              ? [period.now.getTime() - MAX_DRIFT_MS]
+              : [startedAt.getTime()],
         );
+        if (delivered.length === 0) {
+          return { acknowledged: [...acknowledged], errors };
+        }
+        const latest = new Date(Math.max(...delivered));
         await transaction.$executeRaw(Prisma.sql`
           UPDATE public.bindings
-          SET last_event_at = greatest(last_event_at,
-            least(${latest}::timestamptz, statement_timestamp()))
+          SET last_event_at = greatest(last_event_at, ${latest}::timestamptz)
           WHERE organization_id = ${organizationId}::uuid
             AND id = ${bindingId}::uuid`);
       }
@@ -211,11 +237,49 @@ export class DeviceController {
     work: (transaction: Transaction) => Promise<T>,
   ): Promise<T> {
     const device = requireDevice(request);
-    const result = await withDevice(this.#database, device, options, work);
-    // Ended since the guard checked it. The next request learns why.
-    if (!result.accessible) throw new ApiError('invalid_token');
-    return result.value;
+    try {
+      const result = await withDevice(this.#database, device, options, work);
+      if (result.accessible) return result.value;
+    } catch (error) {
+      // The session can end between two statements, which then find nothing or
+      // are refused. That is the answer, not the error it caused.
+      await resolveSession(this.#database, device.tokenHash);
+      throw error;
+    }
+    await resolveSession(this.#database, device.tokenHash);
+    throw new ApiError('invalid_token');
   }
+}
+
+/** The time in which a current device can have played something. */
+interface Period {
+  confirmedAt: Date;
+  now: Date;
+}
+
+async function findPeriod(
+  transaction: Transaction,
+  organizationId: string,
+  bindingId: string,
+): Promise<Period> {
+  const [period] = await transaction.$queryRaw<Period[]>(Prisma.sql`
+    SELECT confirmed_at AS "confirmedAt", statement_timestamp() AS now
+    FROM public.bindings
+    WHERE organization_id = ${organizationId}::uuid AND id = ${bindingId}::uuid`);
+  if (!period) throw new ApiError('invalid_token');
+  return period;
+}
+
+/** Moves an impossible start into the period and keeps the reported one. */
+function checkStart(startedAt: Date, { confirmedAt, now }: Period) {
+  const time = startedAt.getTime();
+  if (time < confirmedAt.getTime() - MAX_DRIFT_MS) {
+    return { startedAt: confirmedAt, reportedStartedAt: startedAt };
+  }
+  if (time > now.getTime() + MAX_DRIFT_MS) {
+    return { startedAt: now, reportedStartedAt: startedAt };
+  }
+  return { startedAt, reportedStartedAt: null };
 }
 
 /** If-None-Match uses weak comparison. */

@@ -117,6 +117,27 @@ const gaps = async (screenId: string) => {
   return rows;
 };
 
+/** Moves the confirmation one day back, so that the device has a past. */
+async function confirmEarlier({ bindingId }: TestDevice): Promise<Date> {
+  const { rows } = await admin.query<{ confirmed_at: Date }>(
+    `UPDATE bindings SET confirmed_at = confirmed_at - interval '1 day'
+     WHERE id = $1 RETURNING confirmed_at`,
+    [bindingId],
+  );
+  return rows[0]!.confirmed_at;
+}
+
+/** Waits until this many connections wait for a lock. */
+const waitForLocks = (count: number) =>
+  vi.waitFor(async () => {
+    const { rows } = await admin.query<{ waiting: number }>(
+      `SELECT count(DISTINCT l.pid)::int AS waiting
+       FROM pg_locks l JOIN pg_stat_activity s USING (pid)
+       WHERE NOT l.granted AND s.datname = current_database()`,
+    );
+    expect(rows[0]?.waiting).toBe(count);
+  });
+
 describe('pairing', () => {
   it('connects a device after the fingerprint was confirmed', async () => {
     const screenId = await createScreen();
@@ -229,12 +250,15 @@ describe('pairing', () => {
     ['a short key', { publicKey: 'AAAA' }],
     ['a padded key', { publicKey: `${'A'.repeat(43)}=` }],
     ['a non-canonical key', { publicKey: `${'A'.repeat(42)}B` }],
+    ['a key of small order', { publicKey: `AQ${'A'.repeat(41)}` }],
+    ['a key that is no point', { publicKey: `Ag${'A'.repeat(41)}` }],
     ['no key', { publicKey: undefined }],
     ['a screen', { screenId: unknownId }],
   ])('refuses a claim with %s', async (_, change) => {
-    const body = { code: 'x', publicKey: 'A'.repeat(43), ...change };
+    const device = new TestDevice(service);
+    const publicKey = device.publicKey.toString('base64url');
     expect(
-      await new TestDevice(service).post('/devices/claim', body),
+      await device.post('/devices/claim', { code: 'x', publicKey, ...change }),
     ).toMatchObject(failure(422, 'invalid_request'));
   });
 
@@ -403,13 +427,59 @@ describe('device authentication', () => {
     // The failed attempt did not take it away from its device.
     expect((await other.redeem(foreign)).status).toBe(200);
 
-    const challenge = await device.challenge();
-    await admin.query(
-      `UPDATE device_challenges SET expires_at = now() - interval '1 second'
-       WHERE binding_id = $1`,
-      [device.bindingId],
-    );
-    expect(await device.redeem(challenge)).toMatchObject(invalidToken);
+    // The device signs the stored expiry, so only the time can be wrong.
+    for (const [offset, status] of [
+      ['1 minute', 200],
+      ['-1 second', 401],
+    ] as const) {
+      const { nonce } = await device.challenge();
+      const { rows } = await admin.query<{ expires_at: Date }>(
+        `UPDATE device_challenges SET expires_at = now() + $2::interval
+         WHERE binding_id = $1 RETURNING expires_at`,
+        [device.bindingId, offset],
+      );
+      const expiresAt = rows[0]!.expires_at.toISOString();
+      const answer = await device.redeem({ nonce, expiresAt });
+      expect([offset, answer.status]).toEqual([offset, status]);
+    }
+  });
+
+  it('counts a token that is still being issued', async () => {
+    const { device } = await pair();
+    const issue = (client: pg.Client, limit = 2) =>
+      client.query<{ outcome: string }>(
+        'SELECT outcome FROM app.issue_device_token($1, $2, $3)',
+        [device.bindingId, randomBytes(32), limit],
+      );
+    const other = new pg.Client({
+      connectionString: service.database.adminUrl,
+    });
+    await other.connect();
+    try {
+      // One token exists. The second one is not committed yet.
+      await admin.query('BEGIN');
+      expect((await issue(admin)).rows).toEqual([{ outcome: 'issued' }]);
+      const third = issue(other);
+      await Promise.race([third, waitForLocks(1)]);
+      await admin.query('COMMIT');
+      expect((await third).rows).toEqual([{ outcome: 'limited' }]);
+    } finally {
+      await admin.query('ROLLBACK');
+      await other.end();
+    }
+  });
+
+  it('issues a token only for a current binding', async () => {
+    const pending = await claimScreen(service, a, await createScreen());
+    const { device: ended } = await pair();
+    await revoke(a.administrator, ended.bindingId);
+    for (const bindingId of [pending.bindingId, ended.bindingId, unknownId]) {
+      const { rows } = await admin.query(
+        'SELECT outcome FROM app.issue_device_token($1, $2, 10)',
+        [bindingId, randomBytes(32)],
+      );
+      expect(rows).toEqual([{ outcome: 'not_current' }]);
+    }
   });
 
   it('answers an unknown binding like a known one, and stores nothing', async () => {
@@ -686,19 +756,12 @@ describe('revocation', () => {
         }),
         client.request('POST', '/device/heartbeat', { body: heartbeat() }),
       );
-      await vi.waitFor(async () => {
-        const { rows } = await admin.query<{ waiting: number }>(
-          `SELECT count(DISTINCT l.pid)::int AS waiting
-           FROM pg_locks l JOIN pg_stat_activity s USING (pid)
-           WHERE NOT l.granted AND s.datname = current_database()`,
-        );
-        expect(rows[0]?.waiting).toBe(2);
-      });
+      await waitForLocks(2);
     } finally {
       await admin.query('COMMIT');
     }
     for (const answer of await Promise.all(uploads)) {
-      expect(answer.status).toBe(401);
+      expect(answer).toMatchObject(revoked);
     }
     for (const table of ['playback_events', 'heartbeats']) {
       const { rowCount } = await admin.query(
@@ -709,8 +772,66 @@ describe('revocation', () => {
     }
   });
 
+  it.each([
+    ['/device/manifest', 'manifests', undefined],
+    ['/device/heartbeat', 'heartbeats', heartbeat()],
+  ])(
+    'answers %s with 401 when the session ends inside it',
+    async (route, table, body) => {
+      // The request has passed every check when it waits for the table.
+      for (const [change, answer] of [
+        [
+          `UPDATE device_tokens SET created_at = created_at - interval '16 minutes',
+           expires_at = expires_at - interval '16 minutes' WHERE binding_id = $1`,
+          invalidToken,
+        ],
+        ...(table === 'manifests'
+          ? ([
+              [
+                `UPDATE bindings SET status = 'revoked', revoked_at = now(),
+                 revocation_reason = 'lost' WHERE id = $1`,
+                revoked,
+              ],
+            ] as const)
+          : []),
+      ] as const) {
+        const { screenId, device, client } = await pair();
+        await compiler.publish(a.id, screenId, key);
+        await admin.query('BEGIN');
+        let request;
+        try {
+          await admin.query(`LOCK TABLE ${table}`);
+          request = client.request(body ? 'POST' : 'GET', route, { body });
+          await waitForLocks(1);
+          await admin.query(change, [device.bindingId]);
+        } finally {
+          await admin.query('COMMIT');
+        }
+        expect(await request).toMatchObject(answer);
+      }
+    },
+  );
+
+  it('never causes an internal error in simultaneous requests', async () => {
+    for (let round = 0; round < 10; round += 1) {
+      const { screenId, device, client } = await pair();
+      await compiler.publish(a.id, screenId, key);
+      const [ending, ...answers] = await Promise.all([
+        revoke(a.administrator, device.bindingId),
+        ...Array.from({ length: 30 }, () =>
+          client.request('GET', '/device/manifest'),
+        ),
+      ]);
+      expect(ending.status).toBe(200);
+      for (const answer of answers) {
+        if (answer.status !== 200) expect(answer).toMatchObject(revoked);
+      }
+    }
+  });
+
   it('marks reporting incomplete from the last acknowledged event', async () => {
     const { screenId, device, client } = await pair();
+    await confirmEarlier(device);
     const startedAt = new Date(Date.now() - 3_600_000);
     await client.expect('POST', '/device/events', {
       body: {
@@ -766,6 +887,182 @@ describe('revocation', () => {
         ),
       ).toMatchObject(failure(422, 'invalid_request'));
     }
+  });
+});
+
+describe('impossible device times', () => {
+  const day = 86_400_000;
+  const upload = (client: Client, bindingId: string, times: Date[]) =>
+    client.expect('POST', '/device/events', {
+      body: {
+        events: times.map((time) =>
+          playbackEvent(bindingId, { startedAt: time.toISOString() }),
+        ),
+      },
+    });
+  const stored = async (bindingId: string) => {
+    const { rows } = await admin.query<{
+      started_at: Date;
+      reported_started_at: Date | null;
+      received_at: Date;
+    }>(
+      `SELECT started_at, reported_started_at, received_at
+       FROM playback_events WHERE binding_id = $1 ORDER BY started_at`,
+      [bindingId],
+    );
+    return rows;
+  };
+
+  it('are kept as reported, beside a possible start', async () => {
+    const { device, client } = await pair();
+    const confirmedAt = await confirmEarlier(device);
+    const early = new Date('1970-01-02T00:00:00Z');
+    const late = new Date('2099-01-01T00:00:00Z');
+    const plausible = new Date(Date.now() - day / 2);
+    const { acknowledged } = (await upload(client, device.bindingId, [
+      early,
+      late,
+      plausible,
+    ])) as unknown as { acknowledged: string[] };
+    expect(acknowledged).toHaveLength(3);
+    const [first, second, third] = await stored(device.bindingId);
+    expect(first).toMatchObject({
+      started_at: confirmedAt,
+      reported_started_at: early,
+    });
+    expect(second).toMatchObject({
+      started_at: plausible,
+      reported_started_at: null,
+    });
+    expect(third).toMatchObject({ reported_started_at: late });
+    expect(third!.started_at.getTime()).toBeLessThanOrEqual(
+      third!.received_at.getTime(),
+    );
+  });
+
+  it('do not shorten the gap of a revocation', async () => {
+    const minute = 60_000;
+    for (const [offset, gapStart] of [
+      // Alone, it proves no delivery.
+      [365 * day, 'confirmation'],
+      [-365 * day, 'confirmation'],
+      // Within the drift budget, the true time can be two minutes earlier.
+      [minute, 'two minutes ago'],
+    ] as const) {
+      const { screenId, device, client } = await pair();
+      const confirmedAt = await confirmEarlier(device);
+      const before = Date.now();
+      await upload(client, device.bindingId, [new Date(before + offset)]);
+      await revoke(a.administrator, device.bindingId);
+      const [gap] = await gaps(screenId);
+      const start = gap!.starts_at.getTime();
+      if (gapStart === 'confirmation') {
+        expect(start).toBe(confirmedAt.getTime());
+      } else {
+        expect(start).toBeGreaterThanOrEqual(before - 2 * minute - 1_000);
+        expect(start).toBeLessThan(before - minute);
+      }
+    }
+  });
+
+  it('extend the gap of lost events to what is certain', async () => {
+    const hour = 3_600_000;
+    for (const [from, to, knownFrom, knownTo] of [
+      ['1970-01-02', '9999-01-01', false, false],
+      ['2099-01-01', '2099-01-02', false, false],
+      ['1970-01-02', '1970-01-03', false, false],
+      [-2 * hour, '2099-01-01', true, false],
+      ['1970-01-02', -hour, false, true],
+      [-2 * hour, -hour, true, true],
+    ] as const) {
+      const { screenId, device, client } = await pair();
+      const confirmedAt = await confirmEarlier(device);
+      const time = (value: string | number) =>
+        typeof value === 'number'
+          ? new Date(Date.now() + value)
+          : new Date(value);
+      const lost = { count: 4, from: time(from), to: time(to) };
+      await client.expect('POST', '/device/heartbeat', {
+        body: heartbeat({ events: { queued: 0, lost } }),
+      });
+      const { rows } = await admin.query<{
+        lost_from: Date;
+        lost_to: Date;
+        received_at: Date;
+      }>(
+        `SELECT lost_from, lost_to, received_at FROM heartbeats
+         WHERE binding_id = $1`,
+        [device.bindingId],
+      );
+      // The heartbeat keeps what the device said.
+      expect(rows[0]).toMatchObject({ lost_from: lost.from, lost_to: lost.to });
+      expect(await gaps(screenId)).toMatchObject([
+        {
+          starts_at: knownFrom ? lost.from : confirmedAt,
+          ends_at: knownTo ? lost.to : rows[0]!.received_at,
+          lost_events: 4,
+        },
+      ]);
+    }
+  });
+
+  it('do not date an activation before its manifest', async () => {
+    const { screenId, device, client } = await pair();
+    await compiler.publish(a.id, screenId, key);
+    await client.expect('POST', '/device/heartbeat', {
+      body: heartbeat({
+        active: { generation: 1, activatedAt: '1970-01-02T00:00:00Z' },
+      }),
+    });
+    const { rows } = await admin.query<{ same: boolean }>(
+      `SELECT activated_at = issued_at AS same FROM manifests
+       WHERE binding_id = $1`,
+      [device.bindingId],
+    );
+    expect(rows).toEqual([{ same: true }]);
+  });
+});
+
+describe('limits for a device', () => {
+  it('allow ten heartbeats and 120 batches a minute for each binding', async () => {
+    const { device, client } = await pair();
+    const { device: other, client: neighbor } = await pair();
+    for (const [route, limit, body, otherBody] of [
+      ['/device/heartbeat', 10, heartbeat(), heartbeat()],
+      [
+        '/device/events',
+        120,
+        { events: [playbackEvent(device.bindingId)] },
+        { events: [playbackEvent(other.bindingId)] },
+      ],
+    ] as const) {
+      const answers = [];
+      for (let count = 0; count < limit + 1; count += 1) {
+        // Malformed requests count as well.
+        const isMalformed = count === 0;
+        answers.push(
+          await client.request('POST', route, {
+            body: isMalformed ? {} : body,
+          }),
+        );
+      }
+      const refused = answers.pop();
+      expect(answers.map(({ status }) => status)).toEqual([
+        422,
+        ...Array.from({ length: limit - 1 }, () => 200),
+      ]);
+      expect(refused).toMatchObject(failure(429, 'rate_limited'));
+      const wait = Number(refused?.headers['retry-after']);
+      expect(wait).toBeGreaterThan(0);
+      expect(wait).toBeLessThanOrEqual(60);
+      // A new token does not help, and other devices are unaffected.
+      const again = await device.connect();
+      expect((await again.request('POST', route, { body })).status).toBe(429);
+      expect(
+        (await neighbor.request('POST', route, { body: otherBody })).status,
+      ).toBe(200);
+    }
+    expect((await client.request('GET', '/device/manifest')).status).toBe(404);
   });
 });
 
@@ -1179,7 +1476,7 @@ describe('heartbeat', () => {
   it('returns a receipt and server time, and records the contact', async () => {
     const { screenId, device, client } = await pair();
     await compiler.publish(a.id, screenId, key);
-    const activatedAt = new Date(Date.now() - 5_000).toISOString();
+    const activatedAt = new Date().toISOString();
     const before = await a.administrator.expect('GET', `/screens/${screenId}`);
     expect(before).toMatchObject({ lastContactAt: null });
     const send = (change: object) =>
@@ -1208,9 +1505,11 @@ describe('heartbeat', () => {
   });
 
   it('marks reporting incomplete when the player lost events', async () => {
-    const { screenId, client } = await pair();
+    const { screenId, device, client } = await pair();
+    await confirmEarlier(device);
+    const start = Date.now() - 7_200_000;
     const at = (minutes: number) =>
-      new Date(1_798_000_000_000 + minutes * 60_000).toISOString();
+      new Date(start + minutes * 60_000).toISOString();
     const send = (count: number, from: number, to: number) =>
       client.expect('POST', '/device/heartbeat', {
         body: heartbeat({

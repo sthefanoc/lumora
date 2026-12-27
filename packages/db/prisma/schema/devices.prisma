@@ -129,16 +129,20 @@ model Heartbeat {
 
 /// Renderer activity as the player reported it, one row for each play.
 model PlaybackEvent {
-  organizationId String   @map("organization_id") @db.Uuid
-  venueId        String   @map("venue_id") @db.Uuid
-  screenId       String   @map("screen_id") @db.Uuid
-  bindingId      String   @map("binding_id") @db.Uuid
-  id             String   @db.Uuid
-  revisionId     String   @map("revision_id") @db.Uuid
-  startedAt      DateTime @map("started_at") @db.Timestamptz(3)
-  playedMs       Int      @map("played_ms")
-  outcome        String
-  receivedAt     DateTime @default(dbgenerated("statement_timestamp()")) @map("received_at") @db.Timestamptz(3)
+  organizationId    String    @map("organization_id") @db.Uuid
+  venueId           String    @map("venue_id") @db.Uuid
+  screenId          String    @map("screen_id") @db.Uuid
+  bindingId         String    @map("binding_id") @db.Uuid
+  id                String    @db.Uuid
+  revisionId        String    @map("revision_id") @db.Uuid
+  /// Within the time in which the device could have played.
+  startedAt         DateTime  @map("started_at") @db.Timestamptz(3)
+  /// What the device sent, only when that could not be true. The start above is
+  /// then the nearest possible time, and the play must not be charged.
+  reportedStartedAt DateTime? @map("reported_started_at") @db.Timestamptz(3)
+  playedMs          Int       @map("played_ms")
+  outcome           String
+  receivedAt        DateTime  @default(dbgenerated("statement_timestamp()")) @map("received_at") @db.Timestamptz(3)
 
   binding Binding @relation(fields: [organizationId, venueId, screenId, bindingId], references: [organizationId, venueId, screenId, id], onDelete: Restrict, onUpdate: Restrict)
 

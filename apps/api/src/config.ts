@@ -21,6 +21,8 @@ export interface Config {
     claims: number;
     deviceAuthentication: number;
     deviceTokens: number;
+    eventBatches: number;
+    heartbeats: number;
     failedSignIns: number;
   };
 }
@@ -90,6 +92,8 @@ const environmentSchema = z
     RATE_LIMIT_CLAIMS: perMinute(10),
     RATE_LIMIT_DEVICE_AUTHENTICATION: perMinute(600),
     RATE_LIMIT_DEVICE_TOKENS: perMinute(10),
+    RATE_LIMIT_EVENT_BATCHES: perMinute(120),
+    RATE_LIMIT_HEARTBEATS: perMinute(10),
     RATE_LIMIT_FAILED_SIGN_INS: perMinute(30),
   })
   .superRefine((env, context) => {
@@ -156,6 +160,8 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
       claims: data.RATE_LIMIT_CLAIMS,
       deviceAuthentication: data.RATE_LIMIT_DEVICE_AUTHENTICATION,
       deviceTokens: data.RATE_LIMIT_DEVICE_TOKENS,
+      eventBatches: data.RATE_LIMIT_EVENT_BATCHES,
+      heartbeats: data.RATE_LIMIT_HEARTBEATS,
       failedSignIns: data.RATE_LIMIT_FAILED_SIGN_INS,
     },
   };

@@ -14,6 +14,7 @@ import {
 import type { FastifyRequest } from 'fastify';
 import { bearerToken, Public } from '../authentication.ts';
 import { ApiError } from '../errors.ts';
+import { RateLimits } from '../rate-limits.ts';
 import { DATABASE } from '../tenancy.ts';
 import { hashSecret } from './secrets.ts';
 
@@ -36,18 +37,39 @@ export class DeviceGuard implements CanActivate {
     const request = context.switchToHttp().getRequest<FastifyRequest>();
     const token = bearerToken(request);
     if (token === undefined) throw new ApiError('invalid_token');
-    const tokenHash = hashSecret(token);
-    const device = await resolveDeviceToken(this.#database, tokenHash);
-    if (!device) throw new ApiError('invalid_token');
-    if (device.status !== 'current') throw new ApiError('binding_revoked');
-    const { organizationId, venueId, screenId, bindingId } = device;
-    request.device = {
-      tokenHash,
-      organizationId,
-      venueId,
-      screenId,
-      bindingId,
-    };
+    request.device = await resolveSession(this.#database, hashSecret(token));
+    return true;
+  }
+}
+
+/** Throws when the token or the binding has ended. */
+export async function resolveSession(
+  database: PrismaClient,
+  tokenHash: Uint8Array,
+): Promise<DeviceSession> {
+  const device = await resolveDeviceToken(database, tokenHash);
+  if (!device) throw new ApiError('invalid_token');
+  if (device.status !== 'current') throw new ApiError('binding_revoked');
+  const { organizationId, venueId, screenId, bindingId } = device;
+  return { tokenHash, organizationId, venueId, screenId, bindingId };
+}
+
+/** Limits the writes of one device. It runs before validation. */
+@Injectable()
+export class DeviceLimitGuard implements CanActivate {
+  readonly #limits: RateLimits;
+
+  constructor(@Inject(RateLimits) limits: RateLimits) {
+    this.#limits = limits;
+  }
+
+  canActivate(context: ExecutionContext): boolean {
+    const request = context.switchToHttp().getRequest<FastifyRequest>();
+    const isHeartbeat = request.routeOptions.url?.endsWith('/heartbeat');
+    this.#limits.consumeForBinding(
+      isHeartbeat ? 'heartbeats' : 'eventBatches',
+      requireDevice(request).bindingId,
+    );
     return true;
   }
 }

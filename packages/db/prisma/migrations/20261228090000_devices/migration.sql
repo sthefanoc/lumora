@@ -101,6 +101,7 @@ CREATE TABLE "playback_events" (
     "id" UUID NOT NULL,
     "revision_id" UUID NOT NULL,
     "started_at" TIMESTAMPTZ(3) NOT NULL,
+    "reported_started_at" TIMESTAMPTZ(3),
     "played_ms" INTEGER NOT NULL,
     "outcome" TEXT NOT NULL,
     "received_at" TIMESTAMPTZ(3) NOT NULL DEFAULT statement_timestamp(),
@@ -264,23 +265,34 @@ END;
 CREATE FUNCTION app.apply_heartbeat() RETURNS trigger
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
 AS $$
+DECLARE
+  v_confirmed_at timestamptz;
 BEGIN
   UPDATE public.screens s SET last_contact_at = NEW.received_at
   WHERE s.organization_id = NEW.organization_id AND s.id = NEW.screen_id;
 
   UPDATE public.manifests m
-  SET activated_at = least(coalesce(NEW.activated_at, NEW.received_at), NEW.received_at)
+  SET activated_at = greatest(m.issued_at,
+    least(coalesce(NEW.activated_at, NEW.received_at), NEW.received_at))
   WHERE m.organization_id = NEW.organization_id AND m.screen_id = NEW.screen_id
     AND m.generation = NEW.active_generation AND m.binding_id = NEW.binding_id
     AND m.activated_at IS NULL;
 
-  -- The player reports the total since it was paired.
+  -- The player reports the total since it was paired. A bound that cannot be
+  -- true says nothing, so the gap then extends to the confirmation or to now.
   IF NEW.lost_events > 0 THEN
+    SELECT b.confirmed_at INTO v_confirmed_at
+    FROM public.bindings b
+    WHERE b.organization_id = NEW.organization_id AND b.id = NEW.binding_id;
     INSERT INTO public.reporting_gaps AS g
       (organization_id, venue_id, screen_id, binding_id, reason, starts_at, ends_at, lost_events)
     VALUES
       (NEW.organization_id, NEW.venue_id, NEW.screen_id, NEW.binding_id, 'events_lost',
-       NEW.lost_from, NEW.lost_to, NEW.lost_events)
+       CASE WHEN NEW.lost_from BETWEEN v_confirmed_at AND NEW.received_at
+         THEN NEW.lost_from ELSE v_confirmed_at END,
+       CASE WHEN NEW.lost_to BETWEEN v_confirmed_at AND NEW.received_at
+         THEN NEW.lost_to ELSE NEW.received_at END,
+       NEW.lost_events)
     ON CONFLICT (organization_id, binding_id, reason) DO UPDATE
     SET starts_at = least(g.starts_at, excluded.starts_at),
         ends_at = greatest(g.ends_at, excluded.ends_at),
@@ -663,7 +675,7 @@ GRANT SELECT,
   ON public.heartbeats TO lumora_api;
 GRANT SELECT,
   INSERT (organization_id, venue_id, screen_id, binding_id, id, revision_id, started_at,
-          played_ms, outcome)
+          reported_started_at, played_ms, outcome)
   ON public.playback_events TO lumora_api;
 
 GRANT SELECT, UPDATE (last_contact_at, generation) ON public.screens TO lumora_functions;
