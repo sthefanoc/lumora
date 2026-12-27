@@ -2,6 +2,10 @@
 
 The following source is preserved verbatim from [Bora Racing](https://github.com/sthefanoc/bora-racing/blob/production/AGENTS.md). Apply the shared workflow to Lumora. Game-specific rules, Godot references, BR identifiers and references to external project files are historical context only. Use the Lumora README and linked specifications for engineering decisions. Keep repository content in English. Treat CI, automatic branch deletion and default branch settings as configuration to verify before relying on them.
 
+## Lumora orchestration
+
+The owner can start or resume a coordinated implementation run with the [activation prompt](.agents/activate-orchestrator.md). The assigned lead follows the [orchestrator instructions](.agents/orchestrator.md). Reading these files during ordinary repository work does not assign the role or grant release authority. Apply only the authority explicitly delegated for the current run. Independent review, required checks and GitHub protections still apply.
+
 ---
 
 # Repository workflow instructions
