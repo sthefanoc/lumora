@@ -50,9 +50,26 @@ describe('image files', () => {
       expect(valuesOf(content, 'CapabilityBoundingSet')).toEqual(['']);
       expect(valuesOf(content, 'NoNewPrivileges')).toEqual(['yes']);
       expect(valuesOf(content, 'ProtectSystem')).toEqual(['strict']);
-      expect(valuesOf(content, 'IPAddressDeny')).toEqual(['any']);
       expect(valuesOf(content, 'Restart')).toEqual(['always']);
     }
+  });
+
+  it('limit both accounts to loopback addresses', () => {
+    const { id } = accounts.find((entry) => entry.name === 'lumora-kiosk')!;
+    // The login moves the kiosk from its service to the slice of the user.
+    for (const name of [
+      'lumora-agent.service',
+      `user-${id}.slice.d/lumora.conf`,
+    ]) {
+      expect(valuesOf(unit(name), 'IPAddressDeny')).toEqual(['any']);
+      expect(valuesOf(unit(name), 'IPAddressAllow')).toEqual(['localhost']);
+    }
+  });
+
+  it('end the whole session of a crashed compositor', () => {
+    const content = read('etc/systemd/logind.conf.d/lumora.conf');
+    expect(valuesOf(content, 'KillUserProcesses')).toEqual(['yes']);
+    expect(valuesOf(content, 'KillOnlyUsers')).toEqual(['lumora-kiosk']);
   });
 
   it('let the compositor write its socket', () => {

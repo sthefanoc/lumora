@@ -52,8 +52,8 @@ RestrictSUIDSGID=yes
 LockPersonality=yes
 SystemCallArchitectures=native
 # The browser can reach the agent and nothing else.
-IPAddressDeny=any
-IPAddressAllow=localhost
+# The address filter is in user-901.slice.d, because the login moves the
+# processes out of this unit.
 
 [Install]
 WantedBy=graphical.target
