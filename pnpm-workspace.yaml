@@ -4,3 +4,9 @@ packages:
 
 # Exact versions keep installs reproducible. Update them deliberately.
 savePrefix: ''
+
+# Dependencies whose install scripts may run. Prisma downloads its migration
+# engine and esbuild links its binary.
+onlyBuiltDependencies:
+  - '@prisma/engines'
+  - esbuild

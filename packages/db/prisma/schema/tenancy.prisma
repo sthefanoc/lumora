@@ -1,0 +1,181 @@
+/// A signed-in person. The issuer is part of the identity, so accounts of one
+/// identity provider never match a database that trusts another.
+model User {
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  issuer          String
+  subject         String
+  consoleLanguage String   @map("console_language")
+  createdAt       DateTime @default(dbgenerated("statement_timestamp()")) @map("created_at") @db.Timestamptz(3)
+
+  memberships Membership[]
+  grants      AccessGrant[]
+
+  @@unique([issuer, subject])
+  @@map("users")
+}
+
+model Organization {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name      String
+  createdAt DateTime @default(dbgenerated("statement_timestamp()")) @map("created_at") @db.Timestamptz(3)
+
+  memberships  Membership[]
+  venues       Venue[]
+  accessGrants AccessGrant[]
+  auditEvents  AuditEvent[]
+
+  @@map("organizations")
+}
+
+/// Has no user until the invitation is accepted.
+model Membership {
+  organizationId String   @map("organization_id") @db.Uuid
+  id             String   @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId         String?  @map("user_id") @db.Uuid
+  name           String
+  role           String
+  createdAt      DateTime @default(dbgenerated("statement_timestamp()")) @map("created_at") @db.Timestamptz(3)
+
+  organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  user         User?             @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  venues       MembershipVenue[]
+  invitation   Invitation?
+
+  @@id([organizationId, id])
+  @@unique([organizationId, userId])
+  @@index([userId])
+  @@map("memberships")
+}
+
+/// Venues an editor is assigned to.
+model MembershipVenue {
+  organizationId String @map("organization_id") @db.Uuid
+  membershipId   String @map("membership_id") @db.Uuid
+  venueId        String @map("venue_id") @db.Uuid
+
+  membership Membership @relation(fields: [organizationId, membershipId], references: [organizationId, id], onDelete: Cascade, onUpdate: Restrict)
+  venue      Venue      @relation(fields: [organizationId, venueId], references: [organizationId, id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@id([organizationId, membershipId, venueId])
+  @@map("membership_venues")
+}
+
+/// Deleted when accepted. The runtime role can write but not read the hash.
+model Invitation {
+  organizationId String   @map("organization_id") @db.Uuid
+  membershipId   String   @map("membership_id") @db.Uuid
+  tokenHash      Bytes    @unique @map("token_hash")
+  expiresAt      DateTime @default(dbgenerated("(now() + '7 days'::interval)")) @map("expires_at") @db.Timestamptz(3)
+
+  membership Membership @relation(fields: [organizationId, membershipId], references: [organizationId, id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@id([organizationId, membershipId])
+  @@map("invitations")
+}
+
+/// Changed only by the deployment command. Removed operators stay, because
+/// grants and audit events refer to them.
+model PlatformOperator {
+  id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  issuer    String
+  subject   String
+  createdAt DateTime  @default(dbgenerated("statement_timestamp()")) @map("created_at") @db.Timestamptz(3)
+  removedAt DateTime? @map("removed_at") @db.Timestamptz(3)
+
+  accessGrants AccessGrant[]
+
+  @@unique([issuer, subject])
+  @@map("platform_operators")
+}
+
+/// Read-only access for one operator to one organization, for up to 24 hours.
+model AccessGrant {
+  organizationId String    @map("organization_id") @db.Uuid
+  id             String    @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  operatorId     String    @map("operator_id") @db.Uuid
+  grantedBy      String    @map("granted_by") @db.Uuid
+  createdAt      DateTime  @default(dbgenerated("statement_timestamp()")) @map("created_at") @db.Timestamptz(3)
+  expiresAt      DateTime  @map("expires_at") @db.Timestamptz(3)
+  endedAt        DateTime? @map("ended_at") @db.Timestamptz(3)
+
+  organization Organization     @relation(fields: [organizationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  operator     PlatformOperator @relation(fields: [operatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  granter      User             @relation(fields: [grantedBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([organizationId, id])
+  @@index([operatorId])
+  @@map("access_grants")
+}
+
+model Venue {
+  organizationId String   @map("organization_id") @db.Uuid
+  id             String   @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name           String
+  timeZone       String   @map("time_zone")
+  locale         String
+  hours          Json
+  brandingName   String   @map("branding_name")
+  version        Int      @default(1)
+  createdAt      DateTime @default(dbgenerated("statement_timestamp()")) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @default(dbgenerated("statement_timestamp()")) @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  editors      MembershipVenue[]
+  screens      Screen[]
+  groups       ScreenGroup[]
+
+  @@id([organizationId, id])
+  @@map("venues")
+}
+
+/// A logical placement. It survives replacement of the device.
+model Screen {
+  organizationId String    @map("organization_id") @db.Uuid
+  venueId        String    @map("venue_id") @db.Uuid
+  id             String    @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  placement      String
+  orientation    String
+  lastContactAt  DateTime? @map("last_contact_at") @db.Timestamptz(3)
+  version        Int       @default(1)
+  createdAt      DateTime  @default(dbgenerated("statement_timestamp()")) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime  @default(dbgenerated("statement_timestamp()")) @map("updated_at") @db.Timestamptz(3)
+
+  venue  Venue               @relation(fields: [organizationId, venueId], references: [organizationId, id], onDelete: Restrict, onUpdate: Restrict)
+  groups ScreenGroupMember[]
+
+  @@id([organizationId, id])
+  @@unique([organizationId, venueId, id])
+  @@map("screens")
+}
+
+model ScreenGroup {
+  organizationId String   @map("organization_id") @db.Uuid
+  venueId        String   @map("venue_id") @db.Uuid
+  id             String   @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name           String
+  version        Int      @default(1)
+  createdAt      DateTime @default(dbgenerated("statement_timestamp()")) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @default(dbgenerated("statement_timestamp()")) @map("updated_at") @db.Timestamptz(3)
+
+  venue   Venue               @relation(fields: [organizationId, venueId], references: [organizationId, id], onDelete: Restrict, onUpdate: Restrict)
+  screens ScreenGroupMember[]
+
+  @@id([organizationId, id])
+  @@unique([organizationId, venueId, id])
+  @@map("screen_groups")
+}
+
+/// Both foreign keys include the venue, so a group cannot contain a screen of
+/// another venue.
+model ScreenGroupMember {
+  organizationId String @map("organization_id") @db.Uuid
+  venueId        String @map("venue_id") @db.Uuid
+  groupId        String @map("group_id") @db.Uuid
+  screenId       String @map("screen_id") @db.Uuid
+
+  group  ScreenGroup @relation(fields: [organizationId, venueId, groupId], references: [organizationId, venueId, id], onDelete: Cascade, onUpdate: Restrict)
+  screen Screen      @relation(fields: [organizationId, venueId, screenId], references: [organizationId, venueId, id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@id([organizationId, groupId, screenId])
+  @@map("screen_group_members")
+}

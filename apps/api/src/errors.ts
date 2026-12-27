@@ -1,0 +1,173 @@
+import {
+  Catch,
+  HttpException,
+  type ArgumentsHost,
+  type ExceptionFilter,
+} from '@nestjs/common';
+import type { FastifyReply, FastifyRequest } from 'fastify';
+import { z } from 'zod';
+
+/**
+ * Stable codes of failed requests. Clients translate them, so a code is never
+ * renamed. Responses carry no other text.
+ */
+export const errorCodes = {
+  malformed_request: 400,
+  invalid_token: 401,
+  forbidden: 403,
+  mfa_required: 403,
+  not_found: 404,
+  already_member: 409,
+  last_administrator: 409,
+  version_mismatch: 412,
+  payload_too_large: 413,
+  unsupported_media_type: 415,
+  invalid_request: 422,
+  organization_required: 422,
+  if_match_required: 428,
+  internal_error: 500,
+  identity_provider_unavailable: 503,
+} as const;
+
+export type ErrorCode = keyof typeof errorCodes;
+
+/** Stable codes of single fields in an `invalid_request` error. */
+export type FieldErrorCode =
+  | 'required'
+  | 'invalid_value'
+  | 'too_short'
+  | 'too_long'
+  | 'unknown_field'
+  | 'duplicate_value'
+  | 'control_character_not_allowed'
+  | 'must_be_future'
+  | 'exceeds_24_hours'
+  | 'administrator_has_all_venues'
+  | 'orientation_not_available'
+  | 'reference_not_found';
+
+export interface FieldError {
+  /** Dot-separated, such as `hours.0.open`. */
+  path: string;
+  code: FieldErrorCode;
+}
+
+export class ApiError extends Error {
+  readonly code: ErrorCode;
+  readonly fieldErrors: readonly FieldError[];
+
+  constructor(code: ErrorCode, fieldErrors: readonly FieldError[] = []) {
+    super(code);
+    this.code = code;
+    this.fieldErrors = fieldErrors;
+  }
+}
+
+export const invalidField = (path: string, code: FieldErrorCode) =>
+  new ApiError('invalid_request', [{ path, code }]);
+
+/** Custom Zod issues name their field code in `params`. */
+export const issue = (code: FieldErrorCode) => ({ params: { code } });
+
+export function parse<T>(
+  schema: z.ZodType<T>,
+  value: unknown,
+  prefix: string[] = [],
+): T {
+  const result = schema.safeParse(value, { reportInput: true });
+  if (result.success) return result.data;
+  throw new ApiError(
+    'invalid_request',
+    result.error.issues.flatMap((entry) => toFieldErrors(entry, prefix)),
+  );
+}
+
+function toFieldErrors(
+  entry: z.core.$ZodIssue,
+  prefix: string[],
+): FieldError[] {
+  const path = [...prefix, ...entry.path].join('.');
+  switch (entry.code) {
+    case 'unrecognized_keys':
+      return entry.keys.map((key) => ({
+        path: path ? `${path}.${key}` : key,
+        code: 'unknown_field',
+      }));
+    case 'invalid_type':
+      return [
+        {
+          path,
+          code: entry.input === undefined ? 'required' : 'invalid_value',
+        },
+      ];
+    case 'too_small':
+      return [{ path, code: 'too_short' }];
+    case 'too_big':
+      return [{ path, code: 'too_long' }];
+    case 'custom':
+      return [
+        {
+          path,
+          code:
+            (entry.params?.code as FieldErrorCode | undefined) ??
+            'invalid_value',
+        },
+      ];
+    default:
+      return [{ path, code: 'invalid_value' }];
+  }
+}
+
+@Catch()
+export class ErrorFilter implements ExceptionFilter {
+  catch(error: unknown, host: ArgumentsHost): void {
+    const http = host.switchToHttp();
+    const request = http.getRequest<FastifyRequest>();
+    const reply = http.getResponse<FastifyReply>();
+    const { code, fieldErrors } = toApiError(error);
+    const status = errorCodes[code];
+
+    if (status >= 500) request.log.error({ error: describe(error) }, code);
+    if (status === 401) {
+      void reply.header('WWW-Authenticate', 'Bearer error="invalid_token"');
+    }
+    void reply
+      .status(status)
+      .send({ code, fieldErrors, requestId: request.id });
+  }
+}
+
+function toApiError(error: unknown): ApiError {
+  if (error instanceof ApiError) return error;
+  // Errors of Fastify and Nest carry a status. Their messages can repeat input.
+  const status =
+    error instanceof HttpException
+      ? error.getStatus()
+      : (error as { statusCode?: unknown } | null)?.statusCode;
+  switch (status) {
+    case 400:
+      return new ApiError('malformed_request');
+    case 404:
+      return new ApiError('not_found');
+    case 413:
+      return new ApiError('payload_too_large');
+    case 415:
+      return new ApiError('unsupported_media_type');
+    default:
+      return new ApiError('internal_error');
+  }
+}
+
+/** Database messages can contain values, so only the code and stack remain. */
+export function describe(error: unknown): Record<string, unknown> {
+  if (!(error instanceof Error)) return { type: typeof error };
+  const { code } = error as { code?: unknown };
+  return {
+    type: error.name,
+    ...(typeof code === 'string' && { code }),
+    stack: (error.stack ?? '')
+      .split('\n')
+      .filter((line) => /^\s+at /.test(line))
+      .map((line) => line.trim()),
+  };
+}

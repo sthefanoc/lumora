@@ -17,7 +17,7 @@ jobs:
   check:
     name: check
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -28,4 +28,8 @@ jobs:
       # Corepack installs the pnpm version and hash pinned in package.json.
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
+      # Starts PostgreSQL, storage and the test issuer, migrates an empty database
+      # and seeds two organizations. The tests use the same PostgreSQL server.
+      - run: pnpm dev:up
       - run: pnpm check
+      - run: pnpm dev:verify
