@@ -1,4 +1,9 @@
 import { isIP } from 'node:net';
+import {
+  readStorageConfig,
+  storageVariables,
+  type StorageConfig,
+} from '@lumora/storage';
 import { z } from 'zod';
 
 export interface Config {
@@ -14,6 +19,7 @@ export interface Config {
     mfaAmrValues: readonly string[];
   };
   consoleUrl: string;
+  storage: StorageConfig;
   /** Proxies whose X-Forwarded-For names the real source address. */
   trustedProxies: readonly string[];
   /** Requests per minute (decision 0008). */
@@ -85,6 +91,7 @@ const environmentSchema = z
     OIDC_MFA_ACR_VALUES: list,
     OIDC_MFA_AMR_VALUES: list,
     CONSOLE_URL: url,
+    ...storageVariables,
     TRUSTED_PROXIES: list.refine(
       (values) => values.every(isNetwork),
       'Expected IP addresses or networks',
@@ -114,6 +121,7 @@ const environmentSchema = z
         'DATABASE_URL',
         'OIDC_ISSUER',
         'CONSOLE_URL',
+        'STORAGE_ENDPOINT',
       ] as const) {
         if (!isLoopback(env[name])) {
           report(name, 'Development uses loopback addresses only');
@@ -124,7 +132,12 @@ const environmentSchema = z
       }
       return;
     }
-    for (const name of ['OIDC_ISSUER', 'CONSOLE_URL'] as const) {
+    // Browsers and players use the storage endpoint in signed URLs.
+    for (const name of [
+      'OIDC_ISSUER',
+      'CONSOLE_URL',
+      'STORAGE_ENDPOINT',
+    ] as const) {
       if (!env[name].startsWith('https://') || isLocalOrTestHost(env[name])) {
         report(name, 'Expected HTTPS and a public host name');
       }
@@ -155,6 +168,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
       mfaAmrValues: data.OIDC_MFA_AMR_VALUES,
     },
     consoleUrl: data.CONSOLE_URL.replace(/\/$/, ''),
+    storage: readStorageConfig(data),
     trustedProxies: data.TRUSTED_PROXIES,
     rateLimits: {
       claims: data.RATE_LIMIT_CLAIMS,

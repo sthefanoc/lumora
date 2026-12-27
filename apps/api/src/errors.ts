@@ -26,6 +26,7 @@ export const errorCodes = {
   last_administrator: 409,
   organization_has_member: 409,
   public_key_in_use: 409,
+  upload_incomplete: 409,
   version_mismatch: 412,
   payload_too_large: 413,
   unsupported_media_type: 415,
@@ -35,6 +36,7 @@ export const errorCodes = {
   rate_limited: 429,
   internal_error: 500,
   identity_provider_unavailable: 503,
+  storage_unavailable: 503,
 } as const;
 
 export type ErrorCode = keyof typeof errorCodes;
@@ -50,6 +52,7 @@ export type FieldErrorCode =
   | 'control_character_not_allowed'
   | 'must_be_future'
   | 'exceeds_24_hours'
+  | 'exceeds_100_mib'
   | 'administrator_has_all_venues'
   | 'orientation_not_available'
   | 'reference_not_found'
