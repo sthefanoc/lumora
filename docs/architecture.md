@@ -1,0 +1,96 @@
+# Architecture and contracts v1
+
+## System boundary
+
+```mermaid
+flowchart LR
+  Console[React console] --> API[NestJS API]
+  API --> DB[(PostgreSQL)]
+  Worker[Background worker] --> DB
+  Worker --> Object[Private S3 storage]
+  Worker --> Providers[Licensed feeds]
+  Agent[Pi agent] -->|HTTPS polling| API
+  Agent -->|Signed downloads| Object
+  Agent --> Local[(SQLite and media cache)]
+  Kiosk[Chromium renderer] -->|Loopback| Agent
+```
+
+Start with a TypeScript workspace. Place the console, API, worker, player agent and renderer under apps and share versioned contracts and preview components under packages. Use Prisma migrations, PostgreSQL jobs with leases and a transactional outbox. A modular monolith keeps publishing and authorization in one transaction. Introduce a broker only if measured queue delay or load justifies it.
+
+Run the renderer on a loopback-only origin with a restrictive content security policy. Serve verified files by digest. Restrict host and origin, disable navigation and expose no management credentials to JavaScript. The agent owns scheduling, local persistence and all outbound network calls.
+
+## Persistence
+
+Use UUIDs and UTC timestamps. Include organization_id in every tenant key and foreign key. Enforce row-level policies with transaction-scoped membership and a non-owner runtime role. Never trust a client-supplied organization without validating membership.
+
+| Records | Essential fields and invariants |
+| --- | --- |
+| Organization, membership, venue | Name, user subject, role, allowed venues, time zone, locale, hours |
+| Screen, device | Venue, placement, orientation, device public key, status, last contact, active generation. One current binding per screen and device. |
+| Asset | Tenant digest, bytes, MIME, dimensions, duration, rights expiry, processing state. Only ready assets may be published. |
+| Notice, campaign, creative | Immutable revisions, author, approval, priority, validity, destination and media references |
+| Publication, target | Revision, selected screen IDs, actor, timestamp and idempotency key |
+| Manifest | Per-screen increasing generation, binding ID, schema, payload, signature, creation time and activation receipt |
+| Playback, heartbeat, audit | Unique device/event ID, media revision, timing, outcome, diagnostics and attributable administrative actions |
+
+Stage uploads in quarantine. Inspect actual type, size, dimensions and duration in an isolated worker. Limit source files to 100 MiB. Normalize to JPEG/PNG or silent H.264 MP4, yuv420p, up to 1080p30. Reject malformed inputs, unsupported codecs and expired rights. Clean orphaned uploads after 24 hours. Retain published objects through the authorized offline window.
+
+## HTTP interface
+
+Prefix routes with /v1. Use HTTPS, JSON, RFC 3339 UTC timestamps, cursor pagination and bearer access tokens. Authenticate people through OIDC with MFA for administrators. Devices generate individual key pairs and exchange signed server challenges for short-lived tokens scoped to their current binding. Deny revoked bindings on every call. Rate-limit claims and authentication attempts.
+
+| Method and path | Request → result |
+| --- | --- |
+| POST /venues | Name, zone and locale → 201 venue |
+| POST /venues/{id}/screens | Placement and orientation → 201 screen |
+| POST /screens/{id}/pairings | Administrator request → single-use random code, 10-minute lifetime |
+| POST /devices/claim | Code and public key → binding ID, pending admin fingerprint confirmation |
+| POST /devices/challenges, POST /devices/tokens | Binding ID → one-use nonce, then signed nonce → 15-minute token |
+| POST /assets | Type, length and digest → asset ID and constrained upload URL. Storage completion triggers inspection. |
+| POST /notices, POST /campaigns | Draft fields → revision ID and ETag |
+| POST /campaigns/{id}/approve | Revision and reviewer → approved revision |
+| POST /publications | Revision, targets, interval and If-Match → 202 publication ID |
+| GET /publications/{id} | Per-screen delivery status and last error |
+| POST /publications/{id}/withdraw | Reason → 202 replacement job |
+| GET /device/manifest | If-None-Match → 304 or 200 signed schedule with ETag |
+| GET /device/assets/{digest} | Authorized manifest membership → fresh short-lived download URL |
+| POST /device/heartbeat | Active generation, renderer progress, clock, disk, temperature and errors → server time and receipt |
+| POST /device/events | Up to 100 playback events → acknowledged IDs and per-item errors |
+
+Require Idempotency-Key for publishing and withdrawal. Persist the result per actor and key for 24 hours. Return 409 for different payloads reusing a key, 412 for stale edits, 422 for invalid schedules, 401 for invalid identity and 404 for inaccessible tenant resources. Return code, field errors and requestId without sensitive details. Honor Retry-After on 429.
+
+## Example decoded manifest payload
+
+```json
+{
+  "schema": 1,
+  "bindingId": "ba1f68be-516c-4b9f-9de5-e6e52cc646e2",
+  "generation": 42,
+  "timeZone": "America/Sao_Paulo",
+  "template": "portrait-v1",
+  "hours": "always",
+  "validUntil": "2027-04-05T12:00:00Z",
+  "assets": [],
+  "items": [{
+    "id": "f78787e1-b5cd-4a91-b64e-ecdd02081261",
+    "kind": "notice",
+    "priority": "normal",
+    "title": "Water service",
+    "body": "Maintenance is scheduled for noon.",
+    "start": "2027-04-02T12:00:00Z",
+    "end": "2027-04-02T16:00:00Z"
+  }]
+}
+```
+
+Media items add digest, position and durationMs. Asset entries carry SHA-256 digest, byte length and MIME type. Feed items carry source, observedAt and expiry. Use a standard signed JWS envelope with a pinned verification key and key ID. Keep signing keys in managed secret storage. Ship overlapping trusted keys before rotating.
+
+## Synchronization and failure handling
+
+1. Commit a publication and outbox entry together. Serialize compilation per screen, recompute from current approved revisions and increment generation. Renew the 96-hour manifest lease daily. Bound each item's end by its rights expiry.
+2. Poll every 30 seconds with jitter. Retry transient failures with exponential backoff up to five minutes and poll immediately on network restoration. Fetch only changed content. Cache hits avoid video traffic when quotes change.
+3. Verify signature, binding, schema, validity and increasing generation before staging. Resume partial downloads with Range and a stable object version. Restart if the version changes. Verify length and digest. Never activate a partial set.
+4. Flush files to durable storage, rename into the digest cache and commit the active pointer in a SQLite transaction. Keep the previous verified set for crash recovery. Preserve the highest accepted generation. Correct bad content by publishing a higher generation.
+5. Use a battery-backed RTC and synchronized UTC. If time is untrusted after reboot, the lease expires or no valid set exists, show a bundled neutral slate until recovery. Expire items locally even without connectivity. A disconnected player cannot receive revocation instantly.
+6. Queue events durably with event ID, binding, revision, actual start, played milliseconds and completed/interrupted/failed outcome. Retry until acknowledged. Deduplicate at ingestion. Keep seven days of pending events, count losses and flag incomplete reporting. Playback records describe renderer activity only.
+7. Reserve 20% free disk. Evict unreferenced media first. If staging cannot fit, keep the active set and report insufficient storage. Separate software releases from content updates.
