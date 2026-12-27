@@ -1,6 +1,16 @@
+import { generateKeyPairSync } from 'node:crypto';
+import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { addOperator, execute, prisma } from '../../packages/db/src/deploy.ts';
-import { adminUrl, issuer, ownerUrl, run, withApi } from './environment.ts';
+import { localManifestKey } from '../../packages/signing/src/index.ts';
+import {
+  adminUrl,
+  issuer,
+  keysDirectory,
+  ownerUrl,
+  run,
+  withApi,
+} from './environment.ts';
 import { seed } from './seed.ts';
 
 // Starts the development services, applies migrations and creates two
@@ -33,8 +43,31 @@ await execute(
    END $$`,
 );
 
+await createManifestKey();
 await addOperator(ownerUrl, { issuer, subject: 'operator' });
 await withApi(seed);
 console.log(
   'Ready. Run `pnpm dev:api` and `pnpm dev:worker` to start the services.',
 );
+
+/** Every checkout has its own key, so none is in the repository. */
+async function createManifestKey(): Promise<void> {
+  await mkdir(keysDirectory, { recursive: true });
+  const { privateKey } = generateKeyPairSync('ed25519');
+  const pem = privateKey.export({ format: 'pem', type: 'pkcs8' }).toString();
+  try {
+    await writeFile(path.join(keysDirectory, 'manifest.pem'), pem, {
+      flag: 'wx',
+      mode: 0o600,
+    });
+  } catch (error) {
+    // Players that were paired before still trust the existing key.
+    if ((error as NodeJS.ErrnoException).code === 'EEXIST') return;
+    throw error;
+  }
+  const { verificationKey } = localManifestKey('development', pem);
+  await writeFile(
+    path.join(keysDirectory, 'manifest.json'),
+    `${JSON.stringify(verificationKey)}\n`,
+  );
+}

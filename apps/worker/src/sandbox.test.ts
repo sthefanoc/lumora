@@ -234,6 +234,8 @@ describe('the sandbox', () => {
       ...['--setenv', 'STORAGE_BUCKET', 'media'],
       ...['--setenv', 'STORAGE_ACCESS_KEY_ID', 'x'],
       ...['--setenv', 'STORAGE_SECRET_ACCESS_KEY', 'x'],
+      ...['--setenv', 'MANIFEST_KEY_ID', 'x'],
+      ...['--setenv', 'MANIFEST_SIGNING_KEY_FILE', '/dev/null'],
       ...[process.execPath, main],
     ]);
     let errors = '';

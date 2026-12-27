@@ -47,6 +47,8 @@ An exceeded limit answers 429 with `rate_limited` and the seconds to wait in `Re
 
 - An administrator needs MFA for every request to the organization, also for reading. An operator needs it for everything except their own profile.
 - An editor reads assigned venues with their screens and groups. Only administrators change venues, screens and groups.
+- An editor writes, publishes and withdraws notices of assigned venues. Only administrators do so with campaigns and approve them. An editor sees a campaign and its media once it is published in an assigned venue.
+- An operator with a grant reads content but cannot write it.
 - Memberships, grants and the audit history are visible to administrators and to operators with a grant.
 - A resource that the caller cannot see answers 404, also when the ID exists or is malformed. A forbidden action on a visible resource answers 403.
 - A change to a role, assignment or grant applies to the next database statement.
@@ -56,10 +58,10 @@ An exceeded limit answers 429 with `rate_limited` and the seconds to wait in `Re
 
 ## Requests and errors
 
-- PATCH and DELETE of a venue, screen or group need the `ETag` of the last answer in `If-Match`.
+- PATCH and DELETE of a venue, screen, group, notice or campaign need the `ETag` of the last answer in `If-Match`.
 - Lists take `limit`, from 1 to 100, and `cursor`. `nextCursor` is `null` on the last page.
 - GET `/v1/audit-events` filters by `action`, `actorId`, `targetId`, `from` (inclusive) and `to` (exclusive), newest first. `format=csv` returns the same page as CSV, with the next cursor in `X-Next-Cursor`.
-- A `logoDigest` must be `null` until logos are available. A screen must be `portrait` until the landscape template exists.
+- A `logoDigest` is the `digest` of a ready JPEG or PNG asset of the organization with current usage rights, or `null`. A screen must be `portrait` until the landscape template exists.
 
 An error has a stable `code`, `fieldErrors` with a `path` and `code` each, and the `requestId` that the log also uses. Clients translate the codes.
 
@@ -69,8 +71,8 @@ An error has a stable `code`, `fieldErrors` with a `path` and `code` each, and t
 | 401 | `invalid_token`, `binding_revoked` |
 | 403 | `forbidden`, `mfa_required`, `binding_pending` |
 | 404 | `not_found`, `manifest_not_available` |
-| 409 | `already_member`, `binding_not_pending`, `invitation_not_expired`, `last_administrator`, `organization_has_member`, `public_key_in_use`, `upload_incomplete`, `upload_limit_reached` |
-| 412 | `version_mismatch` |
+| 409 | `already_decided`, `already_member`, `approval_required`, `asset_not_publishable`, `binding_not_pending`, `idempotency_key_reused`, `invitation_not_expired`, `last_administrator`, `organization_has_member`, `public_key_in_use`, `publication_ended`, `schedule_full`, `upload_incomplete`, `upload_limit_reached` |
+| 412 | `target_group_changed`, `version_mismatch` |
 | 413, 415 | `payload_too_large`, `unsupported_media_type` |
 | 422 | `invalid_request`, `organization_required` |
 | 428 | `if_match_required` |
@@ -78,7 +80,44 @@ An error has a stable `code`, `fieldErrors` with a `path` and `code` each, and t
 | 500 | `internal_error` |
 | 503 | `identity_provider_unavailable`, `storage_unavailable` |
 
-The field codes are `required`, `invalid_value`, `too_short`, `too_long`, `unknown_field`, `duplicate_value`, `control_character_not_allowed`, `must_be_future`, `exceeds_24_hours`, `exceeds_100_mib`, `administrator_has_all_venues`, `orientation_not_available`, `reference_not_found`, `fingerprint_mismatch` and `binding_mismatch`. Both lists are defined in `apps/api/src/errors.ts`.
+The field codes are `required`, `invalid_value`, `too_short`, `too_long`, `unknown_field`, `duplicate_value`, `control_character_not_allowed`, `markup_not_allowed`, `text_overflow`, `must_be_future`, `end_not_after_start`, `outside_approved_interval`, `exceeds_24_hours`, `exceeds_100_mib`, `administrator_has_all_venues`, `orientation_not_available`, `reference_not_found`, `asset_not_publishable`, `asset_type_not_allowed`, `different_venue`, `fingerprint_mismatch` and `binding_mismatch`. Both lists are defined in `apps/api/src/errors.ts`.
+
+If a right ends during a request, the database refuses the write and the answer is 403 `forbidden`. A missing privilege of the runtime role is a fault and stays a 500.
+
+## Publishing
+
+[Decision 0006](decisions/0006-publishing-approval-and-targeting.md) sets the rules and [decision 0015](decisions/0015-publishing-and-compilation.md) explains how publications reach a screen.
+
+1. POST `/v1/notices` with `venueId`, `title`, `body`, `priority`, `startsAt` and `endsAt` saves a draft. Its `revision.id` names the exact content and its `ETag` the version. PATCH adds a revision. Neither changes a screen.
+2. POST `/v1/campaigns` does the same with `name`, `assetId`, `position`, `startsAt` and `endsAt`. An administrator then sends the `revisionId` to `/approve` or `/reject`. The decision is final for that revision.
+3. POST `/v1/publications` publishes the latest revision:
+
+   ```json
+   {
+     "revisionId": "<revision ID>",
+     "screenIds": ["<screen ID>"],
+     "group": { "id": "<group ID>", "version": 3 },
+     "startsAt": "2027-04-01T12:00:00Z",
+     "endsAt": "2027-04-02T12:00:00Z"
+   }
+   ```
+
+   It needs the `ETag` of the notice or campaign in `If-Match` and an `Idempotency-Key` of up to 255 visible ASCII characters. `group` is optional. With it, `screenIds` must contain every member. All screens must be in one venue, for a notice in its own.
+4. GET `/v1/publications/{id}` shows the content, the frozen list and one entry in `targets` for each screen. The list of publications has no targets and filters by `venueId`, `noticeId` and `campaignId`, newest first.
+5. POST `/v1/publications/{id}/withdraw` with a `reason` of `incorrect`, `outdated`, `cancelled` or `other` ends it. It also needs an `Idempotency-Key`.
+
+Repeat a request with the same key when no answer arrives. The same request returns the same publication for 24 hours. Another request with that key answers 409 `idempotency_key_reused`. `effectiveEndsAt` is earlier than `endsAt` when the usage rights end first.
+
+| Field of a target | Meaning |
+| --- | --- |
+| `status` | `pending`, `downloaded`, `active`, `expired` or `failed` |
+| `removalStatus` | `null` while the publication is current. Afterwards the status of the generation that removes it. The screen can still show the content until this is `active` or `expired`. |
+| `error` | `null` or a stable code: `no_device`, `lease_expired` or a code that the player reported |
+| `lastContactAt` | Last heartbeat of the current device. Show it beside every status. |
+| `activatedAt` | When the player activated the generation that it reported last |
+| `leaseEndsAt` | Latest time at which an unreachable screen can show the content |
+
+`active` proves that the player activated the content, not that anyone saw it.
 
 ## Logs and audit history
 

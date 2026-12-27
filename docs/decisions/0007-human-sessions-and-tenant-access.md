@@ -23,7 +23,7 @@
 | Identity | Verified OIDC subject, before an organization is chosen | The caller's user record, their memberships and the names of those organizations. The first sign-in creates the user record. After that only the console language is writable. An operator also sees their own operator record and grants. |
 | Member | `X-Organization-Id` header, checked against the caller's membership | Administrator: the organization. Editor: venue-scoped rows of assigned venues, plus read access to approved campaigns and assets published to those venues. |
 | Device | Verified token and current binding | Its own binding, screen, manifest, assets and events |
-| Worker | A claimed job and its lease token | The job itself and the assets of its organization, while the lease lasts |
+| Worker | A claimed job and its lease token | The job itself and the assets of its organization, while the lease lasts. For a job that compiles a screen also venues, screens, revisions, decisions and publications of the organization, and the targets of that screen. |
 | Operator grant | An unexpired access grant for one organization | That organization, read-only |
 
 - A few operations must act before one of these contexts exists or across organizations. Each uses one database function with fixed inputs and outputs, and nothing else can:
@@ -41,10 +41,10 @@
 | Create or list organizations | Operator | Creates an organization and first invitation, or returns IDs, names and dates |
 | Read device health | Operator | Returns binding, organization and screen IDs, last contact and diagnostics, without names or content |
 | Revoke binding | Operator | Revokes one binding and records the reason |
-| Reserve generation | Compiler | Locks a screen and returns its current binding and next generation |
-| Store manifest | Compiler | Stores one signed manifest for the reserved generation |
+| Reserve generation | Compiler, for the screen of its leased job | Locks a screen and returns its current binding and next generation |
+| Store manifest | Compiler, for the screen of its leased job | Stores one signed manifest for the reserved generation |
 
-- Row policies also call helpers that read a user, membership, assignment, operator or grant before the policies of those tables could allow it. They take no input and return only facts about the current context: user, operator, access, membership, assigned venues and the binding of a device token. The trigger that keeps the last administrator also runs with these rights, because it must see every membership. Two more triggers do: one applies a heartbeat to the last contact, activation receipt and lost events, and one marks reporting incomplete when a current binding is revoked.
+- Row policies also call helpers that read a user, membership, assignment, operator or grant before the policies of those tables could allow it. They take no input and return only facts about the current context: user, operator, access, membership, assigned venues and the binding of a device token. The trigger that keeps the last administrator also runs with these rights, because it must see every membership. Two more triggers do: one applies a heartbeat to the last contact, activation receipt and lost events, and one marks reporting incomplete when a current binding is revoked. The triggers of [decision 0015](0015-publishing-and-compilation.md) create targets, queue compilations and compare a play with the schedule.
 - These functions and helpers belong to a separate role that cannot sign in and cannot bypass row-level security. Policies grant it only the tables and actions listed. They fix the search path and use no dynamic SQL. Operator functions check the platform table themselves and write an audit entry.
 - Venue limits are enforced in row policies as well as in the API. Only administrators change venues, screens and groups. Venues, screens, groups, bindings, notices, publications, heartbeats and playback are venue-scoped.
 - A request without the organization header uses the caller's only membership. With several memberships the API returns 422.

@@ -23,12 +23,12 @@ if (config.environment !== 'development') {
   }
   await assertHostLimits();
 }
+// There is no way to process media without the sandbox.
+await assertSandbox();
 const manifestKey = localManifestKey(
   config.manifestKey.kid,
   await readFile(config.manifestKey.file, 'utf8'),
 );
-// There is no way to process media without the sandbox.
-await assertSandbox();
 const database = createDatabase({ url: config.databaseUrl });
 await assertRuntimeRole(database, 'lumora_worker');
 

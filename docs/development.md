@@ -44,11 +44,12 @@ pnpm --filter @lumora/renderer exec playwright install --with-deps --only-shell 
 | S3-compatible storage | `http://localhost:59000`, private bucket `lumora-development` |
 | Test OIDC issuer | `http://localhost:59080`, client `lumora-console-development` |
 | API, after `pnpm dev:api` | `http://127.0.0.1:58080` |
-| Worker, after `pnpm dev:worker` | No address. It processes uploads. |
+| Worker, after `pnpm dev:worker` | No address. It processes uploads and compiles schedules. |
 
 - The issuer's sign-in page offers `operator`, and an `-administrator` and `-editor` for `aurora` and `horizonte`. It asks for no password. Tick the box to report MFA, which administrators and the operator need. `newcomer` has no membership, for testing invitations.
 - Each organization has two venues with two screens each. The editor is assigned to the first venue.
-- `pnpm dev:verify` signs in to the running stack and checks isolation, storage and one upload that a worker processes. CI runs it after `pnpm check`.
+- `pnpm dev:verify` signs in to the running stack and checks isolation, storage, one upload that a worker processes and one notice that reaches a simulated device. CI runs it after `pnpm check`.
+- `pnpm dev:up` also creates a manifest key in `deploy/dev/keys`, which Git ignores. `manifest.json` has the public part for a player.
 - `pnpm dev:down` stops the services and keeps their data. `pnpm dev:reset` also deletes it.
 
 [API and database](api.md) describes the configuration, errors and migrations.
@@ -72,8 +73,8 @@ Browser tests are named `*.browser.spec.ts`. Vitest excludes them, and the packa
 | `@lumora/display` | The `portrait-v1` template as a React component. `@lumora/display/text` has the text overflow check without React, for the API. |
 | `@lumora/renderer` | The page that the agent serves on the device. `pnpm --filter @lumora/renderer build` writes it to `apps/renderer/dist`. |
 | `@lumora/signing` | Manifest signing and the check of device signatures. The private manifest key comes from the caller, so no key is in the repository. |
-| `@lumora/storage` | Access to the private bucket, and upload URLs for one exact file. |
-| `@lumora/worker` | Processes uploads. Its [guide](worker.md) covers host requirements, isolation and the queue. |
+| `@lumora/storage` | Access to the private bucket, and upload and download URLs for one exact file. |
+| `@lumora/worker` | Processes uploads and compiles schedules. Its [guide](worker.md) covers host requirements, isolation and the queue. |
 | `@lumora/agent` | The offline player. Its [guide](player-agent.md) covers commands, configuration and storage. |
 
 The browser tests of the renderer use a small fake agent and synthetic media. Neither is part of a build.

@@ -42,6 +42,12 @@ GET `/device/manifest` answers 200 with the newest signed manifest of the bindin
 
 Verify the signature, binding and generation before use. The `ETag` proves nothing.
 
+## Media
+
+GET `/device/assets/{digest}` answers with a `url` and its `expiresAt`, at most five minutes later. Download the file from that URL without the access token. It accepts Range requests, so an interrupted download can continue with a new URL. Compare the length and digest with the manifest.
+
+The answer is 404 unless the latest manifest of the binding contains the digest and its lease and the usage rights last. On a 404, read the manifest again.
+
 ## Heartbeat
 
 POST `/device/heartbeat` every 60 seconds. Every field is required, and unknown fields are refused. The answer has an `id` as receipt and `serverTime`.
@@ -106,7 +112,7 @@ POST `/device/events` with 1 to 100 events:
 - Send the oldest events first. After a revocation, reporting is incomplete from the latest acknowledged start, so an older event that still waits would go unnoticed.
 - A start more than two minutes before the confirmation or after the server time cannot be true. The event is stored and acknowledged, with the nearest possible time as `started_at` and the reported one in `reported_started_at`. Reports must not charge such a play. It never shortens a reporting gap.
 - An event in `errors` can never succeed. Remove it from the queue and count it in `events.lost`.
-- The API does not check yet that the revision was scheduled on the screen. Reports must do that before they count a play.
+- The API compares each play with the manifests of the binding and stores the result in `scheduled`. An unknown revision or a time outside its interval is acknowledged as well. Reports must charge only plays where `scheduled` is true.
 
 ## Rate limits
 

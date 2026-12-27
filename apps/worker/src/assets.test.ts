@@ -1,5 +1,5 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { generateKeyPairSync, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import {
   mkdir,
@@ -61,6 +61,8 @@ let workDirectory: string;
 let image: string;
 let clip: string;
 let slowClip: string;
+/** The worker process needs a signing key. These tests compile nothing. */
+let keyFile: string;
 let organizations: string[];
 let logs: string[];
 
@@ -82,6 +84,9 @@ beforeAll(async () => {
   await createStill(image, '320x200');
   clip = path.join(directory, 'clip.mp4');
   await createClip(clip, 's=320x240:r=30:d=1');
+  keyFile = path.join(directory, 'key.pem');
+  const { privateKey } = generateKeyPairSync('ed25519');
+  await writeFile(keyFile, privateKey.export({ format: 'pem', type: 'pkcs8' }));
   slowClip = path.join(directory, 'slow.mp4');
   await createClip(slowClip, 's=1920x1080:r=60:d=8');
 }, 90_000);
@@ -489,6 +494,8 @@ describe('the worker process', () => {
           STORAGE_BUCKET: testStorageConfig.bucket,
           STORAGE_ACCESS_KEY_ID: testStorageConfig.accessKeyId,
           STORAGE_SECRET_ACCESS_KEY: testStorageConfig.secretAccessKey,
+          MANIFEST_KEY_ID: 'test',
+          MANIFEST_SIGNING_KEY_FILE: keyFile,
           TMPDIR: workDirectory,
         },
         stdio: ['ignore', 'pipe', 'inherit'],

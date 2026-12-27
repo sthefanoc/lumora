@@ -1,6 +1,6 @@
 # Background worker
 
-The worker turns uploads into files that players can show, and removes files that nobody needs. This page covers the upload route, the worker's host requirements, its queue and its limits. [Decision 0013](decisions/0013-upload-processing-and-digests.md) defines the limits. [API and database](api.md) covers the routes' general rules.
+The worker turns uploads into files that players can show, removes files that nobody needs and compiles the schedule of each screen. This page covers the upload route, the worker's host requirements, its queue, the compiler and its limits. [Decision 0013](decisions/0013-upload-processing-and-digests.md) defines the limits. [API and database](api.md) covers the routes' general rules.
 
 ## Upload
 
@@ -11,7 +11,7 @@ The worker turns uploads into files that players can show, and removes files tha
 
 An organization can have 20 uploads waiting at the same time, so that it cannot fill the queue that all share. `PENDING_UPLOAD_LIMIT` of the API changes the number. Starting an upload counts files in processing and uploads whose URL is still valid. Completing one counts files in processing. At the limit both answer 409 `upload_limit_reached`, and the client can try again later.
 
-Only administrators can upload for now. They and operators with a grant can read assets. The assets of a published notice or campaign become visible to editors with the publishing routes.
+Only administrators can upload. They and operators with a grant can read assets. Editors see the media of campaigns that are published in their venues, and the logos of those venues.
 
 `publishable` is true for a ready asset whose rights have not ended. Everything that uses an asset must call `isPublishable` from `@lumora/db` at that moment, because rights can end after processing. A ready or failed asset never changes. A corrected file or date is a new asset.
 
@@ -98,8 +98,19 @@ Jobs are rows in PostgreSQL. `app.claim_job` leases one due job for two minutes,
 - A failed attempt is repeated after 30 seconds, then after twice as long each time. A crash counts as an attempt once the lease has ended. After five attempts the job is given up.
 - SIGTERM stops the current conversion and returns the job without counting the attempt.
 - A clean-up job runs 24 hours after the start of each upload. It ends uploads that nobody completed and deletes the source and all files that the asset does not refer to. It never deletes the file of a ready asset.
+- A `screen.compile` job belongs to one screen and stays as long as the screen has a device.
 
 To add a kind of job, extend `JobKind` in `packages/db/src/jobs.ts`, write a `Handler` and add it to `apps/worker/src/main.ts`.
+
+## Compiler
+
+The compiler in `apps/worker/src/compiler` turns the current publications of a screen into the next signed manifest. [Decision 0015](decisions/0015-publishing-and-compilation.md) explains the steps and what makes a compilation due.
+
+- A change is compiled within about a second. Without a change, a job renews the lease of 96 hours every 12 hours.
+- Signing happens inside the transaction, which has five seconds. A key service must answer well within that time. A revocation of the device waits for it.
+- Watch the log for `job_given_up` with the kind `screen.compile`. The screen then keeps its last manifest, and goes dark when that lease ends.
+
+The [manifest keys](decisions/0012-manifest-format-and-signing-keys.md#keys) of an environment belong in its managed secret storage. Create one with `openssl genpkey -algorithm ed25519 -out manifest.pem` and give the worker the path of the file. Only the user of the worker may read it. To rotate, change both variables and restart the worker. `pnpm dev:up` creates a key for development.
 
 ## Configuration
 
@@ -107,8 +118,10 @@ To add a kind of job, extend `JobKind` in `packages/db/src/jobs.ts`, write a `Ha
 | --- | --- |
 | `LUMORA_ENV` | `development`, `staging` or `production` |
 | `DATABASE_URL` | PostgreSQL URL of a login role that is a member of `lumora_worker` and not of `lumora_api` |
+| `MANIFEST_KEY_ID` | The `kid` under which players have pinned the public key |
+| `MANIFEST_SIGNING_KEY_FILE` | Path of the private Ed25519 key in PEM form (PKCS #8) |
 | `STORAGE_*` | The [storage variables](api.md#configuration) of the API |
 
 `pnpm --filter @lumora/worker build` writes `apps/worker/dist/main.js`. The log is JSON on standard output. It has identifiers, codes and durations, but no file content, URLs or output of the media tools.
 
-Give the API and the worker separate storage credentials where the provider allows it. The API needs to read and write objects under `quarantine/`. The worker needs to read, write and delete objects and list the bucket. The bucket stays private and needs a CORS rule that lets the console's origin send PUT requests with `Content-Type` and `x-amz-checksum-sha256`.
+Give the API and the worker separate storage credentials where the provider allows it. The API needs to read and write objects under `quarantine/` and to read those under `media/`, because it signs the download URLs. The worker needs to read, write and delete objects and list the bucket. The bucket stays private and needs a CORS rule that lets the console's origin send PUT requests with `Content-Type` and `x-amz-checksum-sha256`.

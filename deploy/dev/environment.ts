@@ -12,6 +12,9 @@ export const ownerUrl =
   'postgresql://lumora_owner:lumora-development@127.0.0.1:55432/lumora';
 export const adminUrl = 'postgresql://postgres:postgres@127.0.0.1:55432/lumora';
 
+/** Holds the manifest key that `pnpm dev:up` creates. */
+export const keysDirectory = path.join(import.meta.dirname, 'keys');
+
 const root = path.resolve(import.meta.dirname, '../..');
 export const run = promisify(execFile);
 
@@ -45,7 +48,7 @@ export async function withApi(work: () => Promise<void>): Promise<void> {
   }
 }
 
-/** Runs `work` while a built worker processes uploads. */
+/** Runs `work` while a built worker processes uploads and compiles schedules. */
 export async function withWorker(work: () => Promise<void>): Promise<void> {
   await run('pnpm', ['--filter', '@lumora/worker', 'build'], { cwd: root });
   const worker = spawn(
@@ -113,6 +116,7 @@ export async function call(
   route: string,
   body?: object,
   organizationId?: string,
+  headers: Record<string, string> = {},
 ): Promise<Reply> {
   const response = await fetch(`${apiUrl}/v1${route}`, {
     method,
@@ -120,6 +124,7 @@ export async function call(
       Authorization: `Bearer ${token}`,
       ...(body && { 'Content-Type': 'application/json' }),
       ...(organizationId && { 'X-Organization-Id': organizationId }),
+      ...headers,
     },
     ...(body && { body: JSON.stringify(body) }),
   });

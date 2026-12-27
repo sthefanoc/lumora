@@ -68,12 +68,13 @@ Requests by people name their organization in the X-Organization-Id header. List
 | POST /assets | Type, source length, source digest and rights expiry or null → asset ID and constrained upload URL |
 | POST /assets/{id}/complete | Confirms the stored upload → 202 and the state. Starts inspection once. |
 | GET /assets, GET /assets/{id} | Processing state, normalized digest or failure code |
+| GET /assets/{id}/content | Publishable asset → short-lived download URL for preview and approval |
 | GET, POST /notices, GET, POST /campaigns | Draft fields → revision ID and ETag |
 | GET, PATCH /notices/{id}, GET, PATCH /campaigns/{id} | Draft fields and If-Match → new revision ID and ETag |
 | POST /campaigns/{id}/approve, POST /campaigns/{id}/reject | Revision → decision attributed to the authenticated administrator |
-| GET, POST /publications | Revision, targets, interval and If-Match → 202 publication ID |
+| GET, POST /publications | Revision, targets, interval, If-Match and Idempotency-Key → 202 publication ID |
 | GET /publications/{id} | Per-screen delivery status and last error |
-| POST /publications/{id}/withdraw | Reason → 202 replacement job |
+| POST /publications/{id}/withdraw | Reason and Idempotency-Key → 202 replacement job |
 | GET /audit-events | Filtered history as JSON or CSV export |
 | GET /device/manifest | If-None-Match → 304 or 200 signed schedule with ETag |
 | GET /device/assets/{digest} | Authorized manifest membership → fresh short-lived download URL |
@@ -162,7 +163,7 @@ Media items add digest, position and durationMs. Asset entries carry SHA-256 dig
 
 ## Synchronization and failure handling
 
-1. Commit a publication and outbox entry together. Serialize compilation per screen, recompute from current publishable revisions and increment generation. A notice is publishable without approval. A campaign needs approval of its exact revision. Renew the 96-hour manifest lease when 84 hours or less remain. Renewal creates a new generation and ETag. Bound each item's end by its rights expiry.
+1. Commit a publication and outbox entry together. Serialize compilation per screen, recompute from current publishable revisions and increment generation. A notice is publishable without approval. A campaign needs approval of its exact revision. Renew the 96-hour manifest lease when 84 hours or less remain. Renewal creates a new generation and ETag. Bound each item's end by its rights expiry. [Decision 0015](decisions/0015-publishing-and-compilation.md) describes the outbox and compiler.
 2. Poll every 30 seconds with jitter. Retry transient failures with exponential backoff up to five minutes and poll immediately on network restoration. Fetch only changed content. Cache hits avoid video traffic when quotes change.
 3. Verify signature, binding, schema, validity and increasing generation before staging. Resume partial downloads with Range and a stable object version. Restart if the version changes. Verify length and digest. Never activate a partial set.
 4. Flush files to durable storage, rename into the digest cache and commit the active pointer in a SQLite transaction. Keep the previous verified set for crash recovery. Preserve the highest accepted generation. Correct bad content by publishing a higher generation.

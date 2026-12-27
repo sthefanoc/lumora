@@ -1,10 +1,26 @@
 import assert from 'node:assert/strict';
-import { createHash, randomUUID } from 'node:crypto';
+import {
+  createHash,
+  createPublicKey,
+  generateKeyPairSync,
+  randomUUID,
+  sign,
+  verify,
+} from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createPng } from '../../apps/worker/src/testing.ts';
 import {
+  deviceAuthenticationMessage,
+  keyFingerprint,
+  rawPublicKey,
+} from '../../packages/signing/src/index.ts';
+import {
+  apiUrl,
   call,
   expectSuccess,
+  keysDirectory,
   run,
   signIn,
   withApi,
@@ -49,7 +65,10 @@ await withApi(async () => {
   const withoutMfa = await signIn('horizonte-administrator', false);
   assert.equal((await call(withoutMfa, 'GET', '/venues')).status, 403);
 
-  await withWorker(() => verifyUpload(administrator));
+  await withWorker(async () => {
+    await verifyUpload(administrator);
+    await verifyPublishing(administrator, `${other.items[1]?.id}`);
+  });
 });
 
 interface Asset {
@@ -92,6 +111,110 @@ async function verifyUpload(administrator: string): Promise<void> {
     { state, width, height, publishable },
     { state: 'ready', width: 1920, height: 960, publishable: true },
   );
+}
+
+/** Pairs a simulated device and publishes a notice that must reach it. */
+async function verifyPublishing(
+  administrator: string,
+  venueId: string,
+): Promise<void> {
+  const post = <Body>(
+    route: string,
+    body: object,
+    headers?: Record<string, string>,
+    token = administrator,
+  ) => expectSuccess<Body>(token, 'POST', route, body, undefined, headers);
+  const screens = await expectSuccess<Page>(
+    administrator,
+    'GET',
+    `/venues/${venueId}/screens`,
+  );
+  const screenId = `${screens.items[0]?.id}`;
+
+  const { privateKey, publicKey } = generateKeyPairSync('ed25519');
+  const rawKey = rawPublicKey(publicKey);
+  const { code } = await post<{ code: string }>(
+    `/screens/${screenId}/pairings`,
+    {},
+  );
+  const { bindingId } = await post<{ bindingId: string }>('/devices/claim', {
+    code,
+    publicKey: rawKey.toString('base64url'),
+  });
+  await post(`/bindings/${bindingId}/confirm`, {
+    fingerprint: keyFingerprint(rawKey),
+  });
+  const challenge = await post<{ nonce: string; expiresAt: string }>(
+    '/devices/challenges',
+    { bindingId },
+  );
+  const message = deviceAuthenticationMessage({
+    audience: 'lumora-api-development',
+    bindingId,
+    ...challenge,
+  });
+  const { accessToken } = await post<{ accessToken: string }>(
+    '/devices/tokens',
+    {
+      bindingId,
+      nonce: challenge.nonce,
+      signature: sign(null, message, privateKey).toString('base64url'),
+    },
+  );
+
+  const startsAt = new Date().toISOString();
+  const endsAt = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+  const { revision } = await post<{ revision: { id: string } }>('/notices', {
+    venueId,
+    title: 'Verification',
+    body: 'This notice checks the development stack.',
+    priority: 'normal',
+    startsAt,
+    endsAt,
+  });
+  const publication = await post<{ id: string }>(
+    '/publications',
+    { revisionId: revision.id, screenIds: [screenId], startsAt, endsAt },
+    { 'If-Match': '"1"', 'Idempotency-Key': randomUUID() },
+  );
+
+  const key = JSON.parse(
+    await readFile(path.join(keysDirectory, 'manifest.json'), 'utf8'),
+  ) as { x: string };
+  const publicManifestKey = createPublicKey({
+    key: { kty: 'OKP', crv: 'Ed25519', x: key.x },
+    format: 'jwk',
+  });
+  let arrived = false;
+  for (let tries = 0; !arrived && tries < 60; tries += 1) {
+    await delay(500);
+    const response = await fetch(`${apiUrl}/v1/device/manifest`, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+    const jws = await response.text();
+    if (response.status !== 200) continue;
+    const [header, payload = '', signature = ''] = jws.split('.');
+    assert.ok(
+      verify(
+        null,
+        Buffer.from(`${header}.${payload}`),
+        publicManifestKey,
+        Buffer.from(signature, 'base64url'),
+      ),
+    );
+    const { items } = JSON.parse(
+      Buffer.from(payload, 'base64url').toString(),
+    ) as { items: { revisionId: string }[] };
+    arrived = items.some(({ revisionId }) => revisionId === revision.id);
+  }
+  assert.ok(arrived, 'The notice did not reach the device');
+  // Leaves the seeded screens as they were.
+  await post(
+    `/publications/${publication.id}/withdraw`,
+    { reason: 'other' },
+    { 'Idempotency-Key': randomUUID() },
+  );
+  await post(`/bindings/${bindingId}/revoke`, { reason: 'retired' });
 }
 
 // The bucket is private, and its credentials reach it.
