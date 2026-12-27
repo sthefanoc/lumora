@@ -26,6 +26,12 @@ export const idPipe: PipeTransform<unknown, string> = {
   },
 };
 
+/**
+ * Control characters, line separators and characters that change the text
+ * direction, as for notices.
+ */
+const forbidden = /[\p{Cc}\p{Zl}\p{Zp}\u202A-\u202E\u2066-\u2069]/u;
+
 /** One line of display text, limited in Unicode code points after NFC. */
 export const line = (maxCharacters: number) =>
   z
@@ -37,7 +43,7 @@ export const line = (maxCharacters: number) =>
       };
       if (value === '') report('too_short');
       if ([...value].length > maxCharacters) report('too_long');
-      if (/\p{Cc}/u.test(value)) report('control_character_not_allowed');
+      if (forbidden.test(value)) report('control_character_not_allowed');
       // Lone surrogates have no UTF-8 form.
       if (/\p{Cs}/u.test(value)) report('invalid_value');
     });

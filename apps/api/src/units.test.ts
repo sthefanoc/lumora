@@ -34,6 +34,7 @@ describe('line', () => {
     ['   ', 'too_short'],
     ['abcdef', 'too_long'],
     ['a\nb', 'control_character_not_allowed'],
+    ['a\u202Eb', 'control_character_not_allowed'],
     ['a\0b', 'control_character_not_allowed'],
     ['\uD800', 'invalid_value'],
     [7, 'invalid_value'],

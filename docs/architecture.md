@@ -45,9 +45,9 @@ Requests by people name their organization in the X-Organization-Id header. List
 | Method and path | Request → result |
 | --- | --- |
 | GET, PATCH /me | Memberships and console language → updated user |
-| GET, POST /organizations | Operator only. Name → 201 organization and first administrator invitation |
+| GET, POST /organizations | Operator only. Name and administrator's name → 201 organization and first administrator invitation |
 | GET /operator/devices | Operator only. Device health by organization and screen ID, without tenant content |
-| GET, POST /memberships | Role and venues → 201 membership and single-use invitation link |
+| GET, POST /memberships | Name, role and venues → 201 membership and single-use invitation link |
 | PATCH, DELETE /memberships/{id} | Role or venues, or removal → effective on the next request |
 | POST /invitations/accept | Invitation token → membership of the signed-in user |
 | GET, POST /access-grants | Operator and expiry up to 24 hours → 201 read-only grant |
@@ -78,7 +78,7 @@ Requests by people name their organization in the X-Organization-Id header. List
 | POST /device/heartbeat | Active, staged and highest accepted generation, supported schemas, renderer progress, clock, disk, temperature, queued events and errors → server time and receipt |
 | POST /device/events | Up to 100 playback events → acknowledged IDs and per-item errors |
 
-Require Idempotency-Key for publishing and withdrawal. Persist the result per actor and key for 24 hours. Return 409 for different payloads reusing a key, 412 for stale edits, 422 for invalid schedules, 401 for invalid identity, 403 for a forbidden action on a visible resource and 404 for inaccessible tenant resources. Return code, field errors and requestId without sensitive details. Honor Retry-After on 429.
+Require Idempotency-Key for publishing and withdrawal. Persist the result per actor and key for 24 hours. Return 409 for different payloads reusing a key, 412 for stale edits, 428 without a required If-Match, 422 for invalid schedules, 401 for invalid identity, 403 for a forbidden action on a visible resource and 404 for inaccessible tenant resources. Return code, field errors and requestId without sensitive details. [API and database](api.md#requests-and-errors) lists the codes. Honor Retry-After on 429.
 
 ## Example decoded manifest payload
 
