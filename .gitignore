@@ -12,3 +12,6 @@ coverage/
 
 # Generated Prisma client
 packages/db/src/generated/
+
+# Playwright output
+test-results/

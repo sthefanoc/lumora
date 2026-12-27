@@ -31,5 +31,7 @@ jobs:
       # Starts PostgreSQL, storage and the test issuer, migrates an empty database
       # and seeds two organizations. The tests use the same PostgreSQL server.
       - run: pnpm dev:up
+      # The version that the pinned Playwright package expects.
+      - run: pnpm --filter @lumora/renderer exec playwright install --with-deps --only-shell chromium
       - run: pnpm check
       - run: pnpm dev:verify

@@ -1,0 +1,31 @@
+{
+  "name": "@lumora/display",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./text": "./src/notice.ts",
+    "./style.css": "./src/style.css"
+  },
+  "scripts": {
+    "measure-font": "node scripts/measure-font.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@fontsource/noto-sans": "6.0.0",
+    "@lumora/contracts": "workspace:*",
+    "@lumora/i18n": "workspace:*"
+  },
+  "peerDependencies": {
+    "react": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/fontkit": "2.0.9",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "fontkit": "3.1.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  }
+}
