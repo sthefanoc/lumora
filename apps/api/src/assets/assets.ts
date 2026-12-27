@@ -18,6 +18,7 @@ import {
 } from '@lumora/db';
 import {
   MAX_SOURCE_BYTES,
+  mediaKey,
   quarantineKey,
   Storage,
   UPLOAD_URL_SECONDS,
@@ -76,8 +77,8 @@ const present = (asset: Asset) => ({
 });
 
 /**
- * Administrators upload media and follow its processing. Row policies hide
- * assets from editors. M2-04 opens published ones to them.
+ * Administrators upload media and follow its processing. Row policies show
+ * editors only the media and logos that their venues use.
  */
 @Controller('assets')
 export class AssetsController {
@@ -118,6 +119,22 @@ export class AssetsController {
     return this.#tenancy.organization(request, async (scope) =>
       present(await findAsset(scope, id)),
     );
+  }
+
+  /** A short-lived URL of the normalized file, for previews and approval. */
+  @Get(':id/content')
+  content(@Req() request: FastifyRequest, @Param('id', idPipe) id: string) {
+    return this.#tenancy.organization(request, async (scope) => {
+      const asset = await findAsset(scope, id);
+      const now = new Date();
+      if (asset.digest === null || !isPublishable(asset, now)) {
+        throw new ApiError('asset_not_publishable');
+      }
+      return this.#storage.presignDownload(
+        mediaKey(scope.organizationId, asset.id, asset.digest),
+        { notAfter: asset.rightsExpireAt, now },
+      );
+    });
   }
 
   /** Announces one exact file and returns a URL that accepts only that file. */

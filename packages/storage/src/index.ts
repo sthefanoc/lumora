@@ -11,6 +11,9 @@ export * from './config.ts';
 export const MAX_SOURCE_BYTES = 100 * 1024 * 1024;
 export const UPLOAD_URL_SECONDS = 15 * 60;
 
+/** Longest lifetime of a download URL (docs/architecture.md). */
+export const DOWNLOAD_URL_SECONDS = 5 * 60;
+
 /** Bounds one transfer, including its retries. The caller repeats the job. */
 const TRANSFER_TIMEOUT_MS = 5 * 60 * 1000;
 const REQUEST_TIMEOUT_MS = 10 * 1000;
@@ -44,6 +47,14 @@ export interface PresignedUpload {
   headers: Record<string, string>;
   expiresAt: Date;
 }
+
+export interface PresignedDownload {
+  url: string;
+  expiresAt: Date;
+}
+
+const toAmzDate = (time: Date) =>
+  time.toISOString().replace(/[:-]|\.\d{3}/g, '');
 
 /** Names the request and status only: answers can repeat keys. */
 export class StorageError extends Error {
@@ -96,7 +107,7 @@ export class Storage {
       method: 'PUT',
       url: `${this.#url(key)}?X-Amz-Expires=${UPLOAD_URL_SECONDS}`,
       headers: { ...headers, 'Content-Length': String(file.byteLength) },
-      datetime: now.toISOString().replace(/[:-]|\.\d{3}/g, ''),
+      datetime: toAmzDate(now),
       signQuery: true,
       allHeaders: true,
     }).sign();
@@ -105,6 +116,32 @@ export class Storage {
       url: url.href,
       headers,
       expiresAt: new Date(now.getTime() + UPLOAD_URL_SECONDS * 1000),
+    };
+  }
+
+  /**
+   * A URL that reads one file for five minutes, or until `notAfter` if that is
+   * earlier. The caller must have checked access to the file.
+   */
+  async presignDownload(
+    key: string,
+    { notAfter, now = new Date() }: { notAfter?: Date | null; now?: Date } = {},
+  ): Promise<PresignedDownload> {
+    const left = notAfter
+      ? Math.floor((notAfter.getTime() - now.getTime()) / 1000)
+      : DOWNLOAD_URL_SECONDS;
+    const seconds = Math.max(1, Math.min(DOWNLOAD_URL_SECONDS, left));
+    const { url } = await new AwsV4Signer({
+      ...this.#config,
+      service: 's3',
+      method: 'GET',
+      url: `${this.#url(key)}?X-Amz-Expires=${seconds}`,
+      datetime: toAmzDate(now),
+      signQuery: true,
+    }).sign();
+    return {
+      url: url.href,
+      expiresAt: new Date(now.getTime() + seconds * 1000),
     };
   }
 

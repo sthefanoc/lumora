@@ -51,6 +51,8 @@ export interface TenantScope {
   access: Access;
   /** Rejects editors and operators. Call it after a target is found. */
   requireAdministrator: () => void;
+  /** Rejects operators, who only read. */
+  requireMember: () => void;
   /** Rejects editors. For administrative reading, also by operators. */
   requireFullRead: () => void;
   /** The signed-in user, or the operator who uses a grant. */
@@ -210,6 +212,9 @@ function createScope(
     access,
     requireAdministrator: () => {
       if (access !== 'administrator') throw new ApiError('forbidden');
+    },
+    requireMember: () => {
+      if (access === 'operator') throw new ApiError('forbidden');
     },
     requireFullRead: () => {
       if (access === 'editor') throw new ApiError('forbidden');

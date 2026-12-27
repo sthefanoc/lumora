@@ -20,14 +20,21 @@ export const errorCodes = {
   mfa_required: 403,
   manifest_not_available: 404,
   not_found: 404,
+  already_decided: 409,
   already_member: 409,
+  approval_required: 409,
+  asset_not_publishable: 409,
   binding_not_pending: 409,
+  idempotency_key_reused: 409,
   invitation_not_expired: 409,
   last_administrator: 409,
   organization_has_member: 409,
   public_key_in_use: 409,
+  publication_ended: 409,
+  schedule_full: 409,
   upload_incomplete: 409,
   upload_limit_reached: 409,
+  target_group_changed: 412,
   version_mismatch: 412,
   payload_too_large: 413,
   unsupported_media_type: 415,
@@ -51,12 +58,19 @@ export type FieldErrorCode =
   | 'unknown_field'
   | 'duplicate_value'
   | 'control_character_not_allowed'
+  | 'markup_not_allowed'
+  | 'text_overflow'
   | 'must_be_future'
+  | 'end_not_after_start'
+  | 'outside_approved_interval'
   | 'exceeds_24_hours'
   | 'exceeds_100_mib'
   | 'administrator_has_all_venues'
   | 'orientation_not_available'
   | 'reference_not_found'
+  | 'asset_not_publishable'
+  | 'asset_type_not_allowed'
+  | 'different_venue'
   | 'fingerprint_mismatch'
   | 'binding_mismatch';
 
@@ -166,6 +180,7 @@ export class ErrorFilter implements ExceptionFilter {
 
 function toApiError(error: unknown): ApiError {
   if (error instanceof ApiError) return error;
+  if (isPolicyRefusal(error)) return new ApiError('forbidden');
   // Errors of Fastify and Nest carry a status. Their messages can repeat input.
   const status =
     error instanceof HttpException
@@ -183,6 +198,30 @@ function toApiError(error: unknown): ApiError {
     default:
       return new ApiError('internal_error');
   }
+}
+
+/**
+ * A right can end between the check of a route and its write, for example by a
+ * demotion. A row policy then refuses the write. A missing privilege has the
+ * same code, but is a fault of the service and stays an internal error.
+ */
+function isPolicyRefusal(error: unknown): boolean {
+  let current = error;
+  for (let depth = 0; depth < 5 && current instanceof Error; depth += 1) {
+    const { meta, cause } = current as {
+      meta?: { driverAdapterError?: unknown };
+      cause?: unknown;
+    };
+    const { originalCode, originalMessage } = (cause ?? {}) as {
+      originalCode?: unknown;
+      originalMessage?: unknown;
+    };
+    if (originalCode === '42501') {
+      return !String(originalMessage).startsWith('permission denied');
+    }
+    current = meta?.driverAdapterError ?? cause;
+  }
+  return false;
 }
 
 /** Database messages can contain values, so only the code and stack remain. */

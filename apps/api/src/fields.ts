@@ -1,4 +1,5 @@
 import {
+  assetSchema,
   hoursSchema,
   localeSchema,
   manifestPayloadSchema,
@@ -15,11 +16,8 @@ export const hours = hoursSchema.refine(
   (value) => value === 'always' || value.length <= 100,
 );
 
-/**
- * M2-04 enables logos. It accepts the digest of a publishable image of the
- * organization, and keeps a logo in use from being deleted.
- */
+/** The digest names a normalized image of the organization. */
 export const branding = z.strictObject({
   name: line(60),
-  logoDigest: z.null(),
+  logoDigest: assetSchema.shape.digest.nullable(),
 });

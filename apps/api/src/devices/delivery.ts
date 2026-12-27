@@ -4,17 +4,20 @@ import {
   Get,
   HttpCode,
   Inject,
+  Param,
   Post,
   Req,
   Res,
   UseGuards,
 } from '@nestjs/common';
+import { assetSchema } from '@lumora/contracts';
 import {
   Prisma,
   withDevice,
   type PrismaClient,
   type Transaction,
 } from '@lumora/db';
+import { mediaKey, Storage } from '@lumora/storage';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { z } from 'zod';
 import { ApiError, toFieldErrors, type FieldError } from '../errors.ts';
@@ -43,9 +46,14 @@ const MAX_DRIFT_MS = 120_000;
 @Controller('device')
 export class DeviceController {
   readonly #database: PrismaClient;
+  readonly #storage: Storage;
 
-  constructor(@Inject(DATABASE) database: PrismaClient) {
+  constructor(
+    @Inject(DATABASE) database: PrismaClient,
+    @Inject(Storage) storage: Storage,
+  ) {
     this.#database = database;
+    this.#storage = storage;
   }
 
   @Get('manifest')
@@ -80,6 +88,42 @@ export class DeviceController {
       void reply.header('ETag', etag);
       void reply.header('Content-Type', 'application/jose');
       return jws;
+    });
+  }
+
+  /**
+   * A fresh URL for a file of the device's latest manifest. Every reason to
+   * refuse gives the same answer.
+   */
+  @Get('assets/:digest')
+  asset(@Req() request: FastifyRequest, @Param('digest') digest: string) {
+    const { organizationId, bindingId } = requireDevice(request);
+    if (!assetSchema.shape.digest.safeParse(digest).success) {
+      throw new ApiError('not_found');
+    }
+    return this.#run(request, { write: false }, async (transaction) => {
+      const now = new Date();
+      const latest = await transaction.manifest.findFirst({
+        where: { organizationId, bindingId },
+        orderBy: { generation: 'desc' },
+        select: { generation: true, validUntil: true },
+      });
+      if (!latest || latest.validUntil <= now) throw new ApiError('not_found');
+      const file = await transaction.manifestAsset.findFirst({
+        where: {
+          organizationId,
+          bindingId,
+          generation: latest.generation,
+          digest,
+          OR: [{ rightsExpireAt: null }, { rightsExpireAt: { gt: now } }],
+        },
+        orderBy: { rightsExpireAt: { sort: 'desc', nulls: 'first' } },
+      });
+      if (!file) throw new ApiError('not_found');
+      return this.#storage.presignDownload(
+        mediaKey(organizationId, file.assetId, file.digest),
+        { notAfter: file.rightsExpireAt, now },
+      );
     });
   }
 

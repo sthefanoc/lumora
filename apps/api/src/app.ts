@@ -18,6 +18,9 @@ import { DevicesController } from './devices/identity.ts';
 import { OperatorDevicesController } from './devices/operator.ts';
 import { DeviceGuard } from './devices/session.ts';
 import { describe, ErrorFilter } from './errors.ts';
+import { CampaignsController } from './publishing/campaigns.ts';
+import { NoticesController } from './publishing/notices.ts';
+import { PublicationsController } from './publishing/publications.ts';
 import { RateLimits } from './rate-limits.ts';
 import { AccessGrantsController } from './routes/access-grants.ts';
 import { AuditEventsController } from './routes/audit-events.ts';
@@ -38,6 +41,7 @@ import { CONFIG } from './tokens.ts';
     AssetsController,
     AuditEventsController,
     BindingsController,
+    CampaignsController,
     DeviceController,
     DevicesController,
     GroupsController,
@@ -45,8 +49,10 @@ import { CONFIG } from './tokens.ts';
     InvitationsController,
     MeController,
     MembershipsController,
+    NoticesController,
     OperatorDevicesController,
     OrganizationsController,
+    PublicationsController,
     ScreensController,
     VenuesController,
   ],
