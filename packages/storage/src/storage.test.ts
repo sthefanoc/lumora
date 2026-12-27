@@ -115,6 +115,46 @@ describe('presigned upload', () => {
   });
 });
 
+describe('presigned download', () => {
+  it('reads one private file for at most five minutes', async () => {
+    const key = newKey();
+    expect(await send(await storage.presignUpload(key, file))).toBe(200);
+    const now = new Date();
+    const { url, expiresAt } = await storage.presignDownload(key, { now });
+    expect(expiresAt.getTime() - now.getTime()).toBe(5 * 60 * 1000);
+    expect(new URL(url).searchParams.get('X-Amz-Expires')).toBe('300');
+    expect(await (await fetch(url)).text()).toBe(content);
+    // A player resumes an interrupted download.
+    const part = await fetch(url, { headers: { Range: 'bytes=2-' } });
+    expect([part.status, await part.text()]).toEqual([206, content.slice(2)]);
+
+    const status = async (target: string, options?: RequestInit) => {
+      const response = await fetch(target, options);
+      await response.body?.cancel();
+      return response.status;
+    };
+    expect(await status(url.replace(key, newKey()))).toBe(403);
+    expect(await status(url, { method: 'DELETE' })).toBe(403);
+    const old = new Date(now.getTime() - 5 * 60 * 1000 - 5000);
+    const expired = await storage.presignDownload(key, { now: old });
+    expect(await status(expired.url)).toBe(403);
+  });
+
+  it('ends earlier when the usage rights do', async () => {
+    const now = new Date();
+    const lifetime = async (seconds: number) => {
+      const notAfter = new Date(now.getTime() + seconds * 1000);
+      const { expiresAt } = await storage.presignDownload('x', {
+        notAfter,
+        now,
+      });
+      return (expiresAt.getTime() - now.getTime()) / 1000;
+    };
+    expect(await lifetime(90)).toBe(90);
+    expect(await lifetime(9000)).toBe(300);
+  });
+});
+
 describe('files', () => {
   it('are stored, listed, read and deleted', async () => {
     const asset = randomUUID();
