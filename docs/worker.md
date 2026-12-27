@@ -75,7 +75,7 @@ Jobs are rows in PostgreSQL. `app.claim_job` leases one due job for two minutes,
 - SIGTERM stops the current conversion and returns the job without counting the attempt.
 - A clean-up job runs 24 hours after the start of each upload. It ends uploads that nobody completed and deletes the source and all files that the asset does not refer to. It never deletes the file of a ready asset.
 
-To add a kind of job, extend the `jobs_kind` check and `JobKind`, write a `Handler` and add it to `apps/worker/src/main.ts`.
+To add a kind of job, extend `JobKind` in `packages/db/src/jobs.ts`, write a `Handler` and add it to `apps/worker/src/main.ts`.
 
 ## Configuration
 
