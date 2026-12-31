@@ -1,0 +1,19 @@
+#!/bin/sh
+# Measures for some seconds, 300 by default, how much of one CPU core the kiosk
+# (compositor, supervisor and Chromium) and the agent use.
+set -eu
+seconds=${1:-300}
+# The login moves the kiosk to the slice of its user.
+kiosk=/sys/fs/cgroup/user.slice/user-901.slice/cpu.stat
+agent=/sys/fs/cgroup/system.slice/lumora-agent.service/cpu.stat
+used() { awk '$1 == "usage_usec" { print $2 }' "$1"; }
+
+start=$(cut -d' ' -f1 /proc/uptime)
+kiosk_start=$(used "$kiosk")
+agent_start=$(used "$agent")
+sleep "$seconds"
+end=$(cut -d' ' -f1 /proc/uptime)
+awk -v start="$start" -v end="$end" \
+  -v kiosk="$(($(used "$kiosk") - kiosk_start))" \
+  -v agent="$(($(used "$agent") - agent_start))" \
+  'BEGIN { s = end - start; printf "kiosk %.1f %%, agent %.1f %% of one core in %.0f s\n", kiosk / s / 1e4, agent / s / 1e4, s }'

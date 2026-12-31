@@ -1,0 +1,8 @@
+#!/bin/sh
+# Activates the schedule in a directory with schedule.jws and media/.
+set -eu
+[ $# -eq 1 ] || { echo "Usage: lumora-import <directory>" >&2; exit 2; }
+exec runuser -u lumora-agent -- /opt/lumora/bin/node \
+  --disable-warning=ExperimentalWarning /opt/lumora/agent.js import \
+  --config /etc/lumora/agent.json \
+  --manifest "$1/schedule.jws" --media "$1/media"

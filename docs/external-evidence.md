@@ -45,6 +45,15 @@ This register lists every gate that software work cannot satisfy. All entries ar
 | E-M1-03 | T02 on the Pi in four languages | Lab operator | Each language completes 72 h disconnected and the expiry checks | M1; T02 |
 | E-M1-04 | T03 on a lab spare in four languages | Lab operator | Power is cut during download, rename and commit, and every restart is valid | M1; T03 |
 
+### White page at a cold start
+
+Open item of E-M1-02. Chromium can stay on a white page after a very slow first start, until the supervisor restarts it 30 seconds later. The page covers the slate in that time.
+
+- **Seen** — In three cold starts of the image under emulation, not on a Raspberry Pi. In each, Chromium logged that its network service had been terminated.
+- **Reproduction** — In the PR #37 review the network service of Chromium was ended during its first start on Linux. Chromium never requested the page and was restarted after 30.6 seconds. The second start worked. What ends the service during a slow start is not proven.
+- **Evidence needed** — The time of each T01 start on the Raspberry Pi and the number of `no-progress` lines. The [result sheet](player-test-kit.md#result-sheet) has both fields. One such line fails T01.
+- **Decision to make** — Whether a page that never contacted the agent gets a shorter limit than 30 seconds, and which. It needs the measured times: with a limit that is too short, a slow player would end in the fallback.
+
 ## M2 — Managed MVP
 
 | ID | Evidence | Supplier | Unblocks when | Blocks |
