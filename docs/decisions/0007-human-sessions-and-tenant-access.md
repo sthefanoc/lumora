@@ -5,6 +5,8 @@
 **Decision.**
 
 - The console uses the authorization code flow with PKCE. Access tokens stay in memory and never enter browser storage. A reload signs in again through the identity provider's session.
+- A refresh token is optional and also stays in memory. It avoids an interruption while someone writes. Script that could read it could read the access token too, and it ends with the tab. When renewal fails, the person signs in again in a new window and the page keeps what was typed. That window passes on only the authorization code, which is useless without the verifier.
+- The console and the API share one origin through the reverse proxy. The API therefore needs no CORS rule, and a cookie session through a backend for the console was not needed. Revisit this if the console ever loads third-party script.
 - The API validates issuer, audience, signature and expiry. It reads membership and role from the database on every request, so removing a member takes effect immediately.
 - Administrator actions, including reading, require a configured `acr` or `amr` value that proves MFA. Without it the API refuses the action and the console asks for a new sign-in.
 - Inaccessible tenant resources return 404. An allowed resource with a forbidden action returns 403.

@@ -11,7 +11,7 @@ pnpm dev:up
 pnpm check
 ```
 
-`pnpm dev:up` needs Docker with Compose. The tests need PostgreSQL 16, by default the one it starts. To use another server, set `LUMORA_TEST_DATABASE_URL` to the URL of a superuser. Each test file creates its own database and roles and removes them. Without a server the tests fail instead of being skipped. Tests of uploads also need S3-compatible storage, by default the one that `pnpm dev:up` starts. Set `LUMORA_TEST_STORAGE_ENDPOINT` to use another one with the same bucket and keys.
+`pnpm dev:up` needs Docker with Compose. The tests need PostgreSQL 16, by default the one it starts. To use another server, set `LUMORA_TEST_DATABASE_URL` to the URL of a superuser. Each test file creates its own database and roles and removes them. Without a server the tests fail instead of being skipped. Tests of uploads also need S3-compatible storage, by default the one that `pnpm dev:up` starts. Set `LUMORA_TEST_STORAGE_ENDPOINT` to use another one with the same bucket, keys and [CORS rule](worker.md#configuration).
 
 The worker and its tests need ffmpeg and bubblewrap on Linux with an x86-64 processor. Install them as described in [host requirements](worker.md#host-requirements), including the AppArmor profile on Ubuntu. The tests never run without the sandbox.
 
@@ -26,12 +26,12 @@ pnpm --filter @lumora/renderer exec playwright install --with-deps --only-shell 
 | Command | Validates |
 | --- | --- |
 | `pnpm generate` | Creates the Prisma client from the schema. Run it after a change to the schema and before a single test. |
-| `pnpm workspace:check` | Every directory in `apps/` and `packages/` has a `typecheck` script, and no test file has a name that every test command would skip. |
+| `pnpm workspace:check` | Every directory in `apps/`, `packages/` and `tests/` has a `typecheck` script, and no test file has a name that every test command would skip. |
 | `pnpm format:check` | Prettier formatting of code and configuration. Run `pnpm format` to fix. |
 | `pnpm lint` | ESLint with type-aware rules. Warnings fail. |
 | `pnpm typecheck` | Strict TypeScript for the root tooling and every workspace package. |
 | `pnpm test` | Vitest tests against real PostgreSQL, including the manifest example in [the architecture](architecture.md#example-decoded-manifest-payload). |
-| `pnpm test:browser` | Playwright tests of the built renderer in headless Chromium. |
+| `pnpm test:browser` | Playwright tests in headless Chromium: the built renderer, and the console with the real API and worker. |
 | `pnpm docs:check` | Relative links, heading anchors, reference links and `json` code blocks in every Markdown file. External URLs are not fetched. An undefined shortcut reference, a single bracketed label, is not detected because it is also ordinary text. |
 
 ## Development services
@@ -44,6 +44,7 @@ pnpm --filter @lumora/renderer exec playwright install --with-deps --only-shell 
 | S3-compatible storage | `http://localhost:59000`, private bucket `lumora-development` |
 | Test OIDC issuer | `http://localhost:59080`, client `lumora-console-development` |
 | API, after `pnpm dev:api` | `http://127.0.0.1:58080` |
+| Console, after `pnpm dev:console` | `http://localhost:5173` |
 | Worker, after `pnpm dev:worker` | No address. It processes uploads and compiles schedules. |
 
 - The issuer's sign-in page offers `operator`, and an `-administrator` and `-editor` for `aurora` and `horizonte`. It asks for no password. Tick the box to report MFA, which administrators and the operator need. `newcomer` has no membership, for testing invitations.
@@ -75,11 +76,13 @@ Browser tests are named `*.browser.spec.ts`. Vitest excludes them, and the packa
 | `@lumora/signing` | Manifest signing and the check of device signatures. The private manifest key comes from the caller, so no key is in the repository. |
 | `@lumora/storage` | Access to the private bucket, and upload and download URLs for one exact file. |
 | `@lumora/worker` | Processes uploads and compiles schedules. Its [guide](worker.md) covers host requirements, isolation and the queue. |
+| `@lumora/console` | The management console. Its [guide](console.md) covers sign-in, configuration and tests. |
 | `@lumora/agent` | The offline player. Its [guide](player-agent.md) covers commands, configuration and storage. |
 | `@lumora/device` | The programs around the agent on the Raspberry Pi, such as the supervisor, and the image build. The [operator guide](player-operations.md) covers both. |
+| `@lumora/e2e` | End-to-end tests of the console with simulated devices |
 | `@lumora/player-tests` | Simulated T01–T03 and the files for the runs on hardware. See the [test kit](player-test-kit.md). |
 
-The last two are in `device/` and `tests/player`. `pnpm simulate:player` runs the simulation, which takes minutes and is not part of `pnpm check`.
+The last three are in `device/`, `tests/e2e` and `tests/player`. `pnpm simulate:player` runs the simulation, which takes minutes and is not part of `pnpm check`.
 
 The browser tests of the renderer use a small fake agent and synthetic media. Neither is part of a build.
 

@@ -81,10 +81,6 @@ for (const consoleLocale of locales) {
         await expect(page.getByRole('img')).toHaveAccessibleName(
           new RegExp(notice.title),
         );
-        const instant = await readTimeField(
-          page.getByLabel(t('preview.time')),
-          zone,
-        );
 
         // Saving a draft must not reach a device.
         await page.getByRole('button', { name: t('notice.save') }).click();
@@ -144,7 +140,12 @@ for (const consoleLocale of locales) {
         await signInWithSession(stale, noticeUrl);
         const staleBody = stale.getByLabel(t('notice.body'), { exact: true });
         await expect(staleBody).toHaveValue(notice.body);
-        await expectPreviewMatchesPlayer(stale, browser, lobby, instant);
+        await expectPreviewMatchesPlayer(
+          stale,
+          browser,
+          lobby,
+          await readTimeField(stale.getByLabel(t('preview.time')), zone),
+        );
 
         await page
           .getByRole('link', { name: t('publication.correct') })

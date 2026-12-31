@@ -98,7 +98,7 @@ export async function expectPreviewMatchesPlayer(
       page.locator('.preview-canvas').screenshot(),
       player.screenshot(),
     ]);
-    // Scaled pictures can round differently by one step in single pixels.
+    // Leaves room for rounding, but not for anything that a person can see.
     expect(
       await largestDifference(context, preview, screen),
       'Largest difference of a color channel, of 255',

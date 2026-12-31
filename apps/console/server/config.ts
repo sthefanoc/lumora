@@ -32,9 +32,11 @@ const list = z
   );
 
 const isLoopback = (url: string) =>
+  URL.canParse(url) &&
   ['localhost', '127.0.0.1', '[::1]'].includes(new URL(url).hostname);
 
 const isPublic = (url: string) => {
+  if (!URL.canParse(url)) return false;
   const { protocol, hostname } = new URL(url);
   return (
     protocol === 'https:' &&
@@ -44,13 +46,11 @@ const isPublic = (url: string) => {
   );
 };
 
-const isOrigin = (value: string) => {
-  try {
-    return new URL(value).origin === value;
-  } catch {
-    return false;
-  }
-};
+/** Strict, because a `;` in a host is valid but would end a policy directive. */
+const isOrigin = (value: string) =>
+  /^https?:\/\/[a-z0-9.-]+(:\d+)?$/.test(value) &&
+  URL.canParse(value) &&
+  new URL(value).origin === value;
 const origin = z.string().refine(isOrigin, 'Expected an origin');
 
 const schema = z
@@ -58,7 +58,12 @@ const schema = z
     LUMORA_ENV: z.enum(['development', 'staging', 'production']),
     HOST: z.string().min(1).optional(),
     PORT: z.coerce.number().int().min(0).max(65_535).default(8080),
-    OIDC_ISSUER: z.url({ protocol: /^https?$/ }),
+    OIDC_ISSUER: z
+      .url({ protocol: /^https?$/ })
+      .refine(
+        (url) => URL.canParse(url) && isOrigin(new URL(url).origin),
+        'Expected a host name',
+      ),
     OIDC_CLIENT_ID: z.string().min(1),
     OIDC_SCOPE: z.string().min(1).default('openid'),
     OIDC_MFA_ACR_VALUES: list,
