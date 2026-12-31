@@ -45,7 +45,7 @@ Use the [lab inventory](field/lab-inventory.md) and a device set up as in the [o
 
    The command prints the end of the lease, or of the notice for `expiry`. The cases are `t01`, `t02`, `t03`, `expiry`, `decode` and `quotes`.
 
-4. On a fresh lab device, create a dedicated directory for synthetic schedules with `sudo install -d -o "$USER" -g lumora-agent -m 2750 /srv/lumora-kit`. The setgid bit makes new files inherit the agent group. With `scp`, copy only the generated case directory there, for example as `/srv/lumora-kit/t01`. Never copy the private key or change permissions on the operator’s home. After each copy run `chmod -R g+rX,o-rwx /srv/lumora-kit` on the device. Import with `sudo lumora-import /srv/lumora-kit/t01/schedule`. Replace `t01` with `t02`, `expiry`, `decode` or `quotes` as needed. For `t03` use its named subdirectories instead of `schedule`.
+4. On a fresh lab device, create a dedicated directory for synthetic schedules with `sudo install -d -o "$USER" -g lumora-agent -m 2750 /srv/lumora-kit`. The setgid bit makes new files inherit the agent group. With `scp`, copy only the generated case directory there, for example as `/srv/lumora-kit/t01`. Never copy the private key or change permissions on the operator’s home. After each copy run `sudo chmod -R g+rX,o-rwx /srv/lumora-kit` on the device. Import with `sudo lumora-import /srv/lumora-kit/t01/schedule`. Replace `t01` with `t02`, `expiry`, `decode` or `quotes` as needed. For `t03` use its named subdirectories instead of `schedule`.
 5. Prepare the [serial console](player-operations.md#log-in-without-a-network). The runs without a network need it for every command.
 6. Start a [result sheet](#result-sheet).
 
