@@ -55,20 +55,45 @@ export async function finishJob(
   requireChange(count);
 }
 
-/** Ends the lease and makes the job available after a delay. */
+/**
+ * Ends the lease and makes the job available after a delay. Only for a job
+ * whose work is done, because it also postpones a change since the claim.
+ */
 export async function postponeJob(
   transaction: Transaction,
   job: JobLease,
   options: { delayMs: number; attempts?: number },
 ): Promise<void> {
+  requireChange(await release(transaction, thisJob(job), options));
+}
+
+/**
+ * Like `postponeJob`, for work that was not done. A change since the claim has
+ * reset the attempts and made the job due, and that stays.
+ */
+export async function postponeFailedJob(
+  transaction: Transaction,
+  job: ClaimedJob,
+  options: { delayMs: number; attempts?: number },
+): Promise<void> {
+  const unchanged = { ...thisJob(job), attempts: job.attempt };
+  if ((await release(transaction, unchanged, options)) > 0) return;
+  requireChange(await release(transaction, thisJob(job)));
+}
+
+async function release(
+  transaction: Transaction,
+  where: Prisma.JobWhereInput,
+  options?: { delayMs: number; attempts?: number },
+): Promise<number> {
   const { count } = await transaction.job.updateMany({
-    where: thisJob(job),
+    where,
     data: {
-      runAt: new Date(Date.now() + options.delayMs),
       leaseToken: null,
       leasedUntil: null,
-      ...(options.attempts !== undefined && { attempts: options.attempts }),
+      ...(options && { runAt: new Date(Date.now() + options.delayMs) }),
+      ...(options?.attempts !== undefined && { attempts: options.attempts }),
     },
   });
-  requireChange(count);
+  return count;
 }

@@ -138,7 +138,10 @@ describe('an upload', () => {
     ]);
 
     // Also not after the worker has finished.
-    const database = createDatabase({ url: service.database.workerUrl });
+    const database = createDatabase({
+      role: 'lumora_worker',
+      url: service.database.workerUrl,
+    });
     try {
       const job = await claimJob(database, ['asset.process']);
       await withJob(database, job!, async (transaction) => {

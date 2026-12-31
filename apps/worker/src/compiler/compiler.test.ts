@@ -46,7 +46,11 @@ const insert = async (sql: string, values: unknown[]): Promise<string> => {
 
 beforeAll(async () => {
   test = await createTestDatabase();
-  database = createDatabase({ url: test.workerUrl, maxConnections: 6 });
+  database = createDatabase({
+    role: 'lumora_worker',
+    url: test.workerUrl,
+    maxConnections: 6,
+  });
   admin = new pg.Client({ connectionString: test.adminUrl });
   await admin.connect();
   organization = await insert(`organizations (name) VALUES ('a')`, []);
@@ -467,6 +471,112 @@ describe('the outbox', () => {
     await compile();
     expect((await latest(screen)).items).toHaveLength(1);
   });
+
+  it.each(['a failed attempt', 'giving up'])(
+    'keeps a change due that commits before %s ends the job',
+    async (end) => {
+      const screen = await addScreen();
+      await compile();
+      const gaveUp = end === 'giving up';
+      await admin.query('UPDATE jobs SET run_at = now(), attempts = $1', [
+        gaveUp ? MAX_ATTEMPTS : 0,
+      ]);
+      const compiler = compileScreens({ database, key });
+      await runNextJob(
+        {
+          database,
+          log: (...entry) => logs.push(entry),
+          handlers: {
+            'screen.compile': {
+              run: async () => {
+                await publishNotice([screen]);
+                throw new Error('x');
+              },
+              giveUp: async (job) => {
+                await publishNotice([screen]);
+                await compiler.giveUp(job);
+              },
+            },
+          },
+        },
+        never,
+      );
+      expect(logs.at(-1)).toMatchObject([
+        'error',
+        gaveUp ? 'job_given_up' : 'job_failed',
+        {},
+      ]);
+      expect(await readJob(screen)).toEqual({
+        attempts: 0,
+        minutes: 0,
+        leased: false,
+      });
+      expect(await work()).toBe(true);
+      expect((await latest(screen)).items).toHaveLength(1);
+    },
+  );
+
+  it('ends a compilation whose key service hangs', async () => {
+    const screen = await addScreen();
+    await advance();
+    const started = Date.now();
+    await work({ key: { kid: 'x', sign: () => new Promise(() => {}) } });
+    expect(Date.now() - started).toBeLessThan(3500);
+    expect(logs.at(-1)).toMatchObject(['error', 'job_failed', {}]);
+    expect(await readJob(screen)).toMatchObject({ attempts: 1, leased: false });
+  });
+
+  it.each(['a publication', 'the venue'])(
+    'lets a change of %s wait for another one in the venue',
+    async (kind) => {
+      const screens = [await addScreen(), await addScreen()].sort();
+      const [low, high] = [
+        await publishNotice([screens[0]!]),
+        await publishNotice([screens[1]!]),
+      ];
+      const more = await publishNotice([screens[0]!]);
+      const other = new pg.Client({ connectionString: test.adminUrl });
+      await other.connect();
+      const { rows } = await other.query<{ pid: number }>(
+        'SELECT pg_backend_pid() AS pid',
+      );
+      const finish = (client: pg.Client, id: string) =>
+        client.query(
+          `UPDATE publications SET ended_at = now(), ended_by = $2,
+             end_reason = 'other' WHERE id = $1`,
+          [id, user],
+        );
+      try {
+        // Without the lock, each transaction would hold a job that the other
+        // one needs.
+        await admin.query('BEGIN');
+        await finish(admin, high.id);
+        await other.query('BEGIN');
+        const second =
+          kind === 'the venue'
+            ? other.query(
+                `UPDATE venues SET branding_name = branding_name || 'x' WHERE id = $1`,
+                [venue],
+              )
+            : finish(other, low.id);
+        second.catch(() => {});
+        await vi.waitFor(async () => {
+          const waiting = await admin.query<{ event: string }>(
+            'SELECT wait_event AS event FROM pg_stat_activity WHERE pid = $1',
+            [rows[0]!.pid],
+          );
+          expect(waiting.rows).toEqual([{ event: 'advisory' }]);
+        });
+        await finish(admin, more.id);
+        await admin.query('COMMIT');
+        await second;
+        await other.query('COMMIT');
+      } finally {
+        await admin.query('ROLLBACK');
+        await other.end();
+      }
+    },
+  );
 
   it('gives two workers different screens and one screen to one worker', async () => {
     const screens = [await addScreen(), await addScreen(), await addScreen()];

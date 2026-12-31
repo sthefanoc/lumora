@@ -1,8 +1,11 @@
+import { spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
+import { once } from 'node:events';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import type { ClaimedJob } from '@lumora/db';
 import { DOWNLOAD_URL_SECONDS, mediaKey } from '@lumora/storage';
 import { openTestStorage } from '@lumora/storage/testing';
 import pg from 'pg';
@@ -941,6 +944,74 @@ describe('delivery', () => {
     );
     expect(rows).toEqual([{ id: events[0]!.id }]);
   });
+
+  const scheduled = async (bindingId: string) => {
+    const { rows } = await bench.admin.query<{ revision_id: string }>(
+      `SELECT revision_id FROM playback_events
+       WHERE binding_id = $1 AND scheduled`,
+      [bindingId],
+    );
+    return rows.map(({ revision_id }) => revision_id);
+  };
+
+  it('does not explain a play by the manifest of the earlier device', async () => {
+    const screenId = await bench.createScreen(a);
+    const first = await bench.addPlayer(a, screenId);
+    const notice = await editor.createNotice(a.venues[0]);
+    const { id } = await editor.publish(notice, [screenId]);
+    await bench.compile();
+    const events = (player: Player) => ({
+      events: [
+        playbackEvent(player.device.bindingId, {
+          revisionId: notice.revision.id,
+        }),
+      ],
+    });
+    await first.client.expect('POST', '/device/events', {
+      body: events(first),
+    });
+    expect(await scheduled(first.device.bindingId)).toEqual([
+      notice.revision.id,
+    ]);
+
+    expect((await editor.tryWithdraw(id)).status).toBe(202);
+    const second = await bench.addPlayer(a, screenId);
+    await bench.compile();
+    expect((await second.manifest()).items).toEqual([]);
+    await second.client.expect('POST', '/device/events', {
+      body: events(second),
+    });
+    expect(await scheduled(second.device.bindingId)).toEqual([]);
+  });
+
+  it('does not explain a play of an asset that the manifest lacks', async () => {
+    const screenId = await bench.createScreen(a);
+    const player = await bench.addPlayer(a, screenId);
+    // The same file, so only the asset tells them apart.
+    const listed = await bench.addAsset(a.id);
+    const missing = await bench.addAsset(a.id, { digest: listed.digest });
+    const campaigns = [];
+    for (const asset of [listed, missing]) {
+      const campaign = await administrator.createApproved(asset.id);
+      await administrator.publish(campaign, [screenId]);
+      campaigns.push(campaign.revision.id);
+    }
+    await bench.compile();
+    const { bindingId } = player.device;
+    const { rowCount } = await bench.admin.query(
+      'DELETE FROM manifest_assets WHERE binding_id = $1 AND asset_id = $2',
+      [bindingId, missing.id],
+    );
+    expect(rowCount).toBe(1);
+    await player.client.expect('POST', '/device/events', {
+      body: {
+        events: campaigns.map((revisionId) =>
+          playbackEvent(bindingId, { revisionId }),
+        ),
+      },
+    });
+    expect(await scheduled(bindingId)).toEqual([campaigns[0]]);
+  });
 });
 
 describe('media downloads', () => {
@@ -1206,6 +1277,229 @@ describe('a right that ends during a request', () => {
       await blocker.end();
     }
   });
+});
+
+describe('a fault of the database rights', () => {
+  const logged = (requestId: string) =>
+    service.logs
+      .map(
+        (line) =>
+          JSON.parse(line) as {
+            requestId?: string;
+            msg?: string;
+            error?: Record<string, unknown>;
+          },
+      )
+      .filter((entry) => entry.requestId === requestId);
+  const createNotice = () =>
+    administrator.request('POST', '/notices', noticeBody(a.venues[0]));
+
+  it('is logged when a policy refuses a valid write', async () => {
+    await bench.admin.query(
+      `CREATE POLICY broken ON notices AS RESTRICTIVE FOR INSERT
+       TO lumora_api WITH CHECK (false)`,
+    );
+    try {
+      const answer = await createNotice();
+      expect(answer).toMatchObject(forbidden);
+      const entries = logged(answer.body.requestId);
+      const entry = entries.find(({ msg }) => msg === 'write_refused');
+      expect(entry).toMatchObject({ level: 40, error: { database: '42501' } });
+      // Messages of the database can contain values.
+      expect(JSON.stringify(entry)).not.toContain('row-level security');
+    } finally {
+      await bench.admin.query('DROP POLICY broken ON notices');
+    }
+    // An ordinary refusal is not a fault.
+    const refused = await editor.request('POST', '/campaigns', {});
+    expect(refused.status).toBeGreaterThanOrEqual(400);
+    expect(logged(refused.body.requestId).map(({ msg }) => msg)).not.toContain(
+      'write_refused',
+    );
+  });
+
+  it('is an internal error when the role lacks a privilege', async () => {
+    await bench.admin.query(
+      'REVOKE EXECUTE ON FUNCTION app.access() FROM lumora_api',
+    );
+    try {
+      expect(await createNotice()).toMatchObject(
+        failure(500, 'internal_error'),
+      );
+    } finally {
+      await bench.admin.query(
+        'GRANT EXECUTE ON FUNCTION app.access() TO lumora_api',
+      );
+    }
+    expect((await createNotice()).status).toBe(201);
+  });
+});
+
+describe('a compiler that hangs', () => {
+  /** A real worker process that locks the job of the screen and freezes. */
+  async function stall(organizationId: string, screenId: string) {
+    const { rows } = await bench.admin.query<
+      Pick<ClaimedJob, 'id' | 'leaseToken'>
+    >(
+      `UPDATE jobs SET lease_token = gen_random_uuid(),
+         leased_until = now() + interval '2 minutes'
+       WHERE kind = 'screen.compile' AND subject_id = $1
+       RETURNING id, lease_token AS "leaseToken"`,
+      [screenId],
+    );
+    const worker = spawn(
+      process.execPath,
+      [
+        path.join(import.meta.dirname, 'stalled-worker.ts'),
+        service.database.workerUrl,
+        JSON.stringify({ organizationId, ...rows[0] }),
+      ],
+      { stdio: ['ignore', 'pipe', 'inherit'] },
+    );
+    await once(worker.stdout, 'data');
+    return {
+      /** The process keeps its lock until PostgreSQL ends the session. */
+      isLocked: async () => {
+        const { rowCount } = await bench.admin.query(
+          'SELECT FROM jobs WHERE subject_id = $1 FOR UPDATE SKIP LOCKED',
+          [screenId],
+        );
+        return rowCount === 0;
+      },
+      /** What the queue does once the lease has ended. */
+      end: async () => {
+        worker.kill('SIGKILL');
+        await bench.admin.query(
+          `UPDATE jobs SET leased_until = now()
+           WHERE subject_id = $1 AND lease_token IS NOT NULL`,
+          [screenId],
+        );
+      },
+    };
+  }
+
+  const refused = async (player: Player) => {
+    expect(
+      await player.client.request('GET', '/device/manifest'),
+    ).toMatchObject(failure(401, 'binding_revoked'));
+  };
+
+  it.each(['administrator', 'operator'])(
+    'does not delay a revocation by an %s',
+    async (person) => {
+      const screenId = await bench.createScreen(a);
+      const player = await bench.addPlayer(a, screenId);
+      await bench.compile();
+      const worker = await stall(a.id, screenId);
+      try {
+        const { bindingId } = player.device;
+        const route = `/bindings/${bindingId}/revoke`;
+        const body = { reason: 'lost' };
+        const { status } =
+          person === 'operator'
+            ? await operator.request('POST', route, { body })
+            : await administrator.request('POST', route, body);
+        expect(status).toBe(200);
+        await refused(player);
+        expect(await worker.isLocked()).toBe(true);
+      } finally {
+        await worker.end();
+      }
+      // The next run finds no device and ends the job.
+      await bench.admin.query(
+        'UPDATE jobs SET run_at = now() WHERE subject_id = $1',
+        [screenId],
+      );
+      await bench.compile();
+      expect(await count('jobs WHERE subject_id = $1', [screenId])).toBe(0);
+    },
+  );
+
+  it('does not undo the replacement of a device', async () => {
+    const screenId = await bench.createScreen(a);
+    const player = await bench.addPlayer(a, screenId);
+    await bench.compile();
+    const worker = await stall(a.id, screenId);
+    try {
+      // Waits until PostgreSQL ends the session of the worker.
+      const next = await bench.addPlayer(a, screenId);
+      await refused(player);
+      expect(await worker.isLocked()).toBe(false);
+      await worker.end();
+      await bench.compile();
+      expect((await next.manifest()).bindingId).toBe(next.device.bindingId);
+    } finally {
+      await worker.end();
+    }
+  });
+
+  it('leaves connections to other organizations and to a revocation', async () => {
+    const screenId = await bench.createScreen(a);
+    const player = await bench.addPlayer(a, screenId);
+    await bench.compile();
+    const notices = [];
+    // More than the ten connections of the API.
+    for (let index = 0; index < 14; index += 1) {
+      notices.push(await administrator.createNotice(a.venues[0]));
+    }
+    const worker = await stall(a.id, screenId);
+    try {
+      const publications = notices.map((notice) =>
+        administrator.tryPublish(notice, [screenId]),
+      );
+      await delay(200);
+      const venue = `/venues/${b.venues[0]}`;
+      expect((await stranger.request('GET', venue)).status).toBe(200);
+      expect(
+        (await stranger.request('POST', '/notices', noticeBody(b.venues[0])))
+          .status,
+      ).toBe(201);
+      const { status } = await administrator.request(
+        'POST',
+        `/bindings/${player.device.bindingId}/revoke`,
+        { reason: 'lost' },
+      );
+      expect(status).toBe(200);
+      // All of this happened while the publications were waiting.
+      expect(await worker.isLocked()).toBe(true);
+      const answers = await Promise.all(publications);
+      expect(answers.map((answer) => answer.status)).toEqual(
+        notices.map(() => 202),
+      );
+    } finally {
+      await worker.end();
+    }
+  });
+
+  it('gives 503 and stores nothing when a lock lasts longer', async () => {
+    const screenId = await bench.createScreen(a);
+    await bench.addPlayer(a, screenId);
+    const notice = await administrator.createNotice(a.venues[0]);
+    const blocker = new pg.Client({
+      connectionString: service.database.adminUrl,
+    });
+    await blocker.connect();
+    const options = { key: randomUUID() };
+    try {
+      await blocker.query('BEGIN');
+      await blocker.query('SELECT FROM jobs WHERE subject_id = $1 FOR UPDATE', [
+        screenId,
+      ]);
+      const answer = await administrator.tryPublish(
+        notice,
+        [screenId],
+        options,
+      );
+      expect(answer).toMatchObject(failure(503, 'service_busy'));
+      expect(answer.headers['retry-after']).toBe('1');
+    } finally {
+      await blocker.end();
+    }
+    const stored = 'publications WHERE notice_id = $1';
+    expect(await count(stored, [notice.id])).toBe(0);
+    await administrator.publish(notice, [screenId], options);
+    expect(await count(stored, [notice.id])).toBe(1);
+  }, 10_000);
 });
 
 describe('simultaneous changes', () => {

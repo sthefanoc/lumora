@@ -78,11 +78,13 @@ An error has a stable `code`, `fieldErrors` with a `path` and `code` each, and t
 | 428 | `if_match_required` |
 | 429 | `rate_limited` |
 | 500 | `internal_error` |
-| 503 | `identity_provider_unavailable`, `storage_unavailable` |
+| 503 | `identity_provider_unavailable`, `service_busy`, `storage_unavailable` |
 
 The field codes are `required`, `invalid_value`, `too_short`, `too_long`, `unknown_field`, `duplicate_value`, `control_character_not_allowed`, `markup_not_allowed`, `text_overflow`, `must_be_future`, `end_not_after_start`, `outside_approved_interval`, `exceeds_24_hours`, `exceeds_100_mib`, `administrator_has_all_venues`, `orientation_not_available`, `reference_not_found`, `asset_not_publishable`, `asset_type_not_allowed`, `different_venue`, `fingerprint_mismatch` and `binding_mismatch`. Both lists are defined in `apps/api/src/errors.ts`.
 
-If a right ends during a request, the database refuses the write and the answer is 403 `forbidden`. A missing privilege of the runtime role is a fault and stays a 500.
+If a right ends during a request, the database refuses the write and the answer is 403 `forbidden`. The log has a warning `write_refused` with the database code. This is rare, so repeated warnings point to a faulty row policy. A missing privilege of the runtime role is a fault and stays a 500. PostgreSQL tells the two apart only by its message, so keep `lc_messages` in English.
+
+`service_busy` means that a write waited too long. Nothing was stored, and the same request can be repeated after `Retry-After`. At most three writes of an organization run at a time in one API process, so its waiting requests leave connections to others. Revocations of devices have their own three places.
 
 ## Publishing
 
@@ -138,6 +140,7 @@ Repeat a request with the same key when no answer arrives. The same request retu
 
 - Row policies are forced, so they also apply to the schema owner. Use the same owner for every migration, because its few policies name it.
 - `pg_dump` stops when row policies would hide rows. A logical backup therefore needs a separate role with `BYPASSRLS` that no application uses, or a physical backup.
+- `createDatabase` sets limits for statements, locks and idle transactions on every connection, and PostgreSQL enforces them. `TIMEOUTS` in `packages/db/src/client.ts` has the values. A connection pooler in between must pass these settings on.
 - Every login role needs the default isolation level `READ COMMITTED`. Under a stricter one the database refuses to remove or demote an administrator, because two of them could remove each other.
 - The runtime role states who the caller is, and the database derives the access from that. Row policies therefore limit a faulty query or a forged organization ID, but not an attacker who controls the API process.
 

@@ -15,12 +15,15 @@
 
 ## Outbox and compiler
 
-- Each screen has at most one job of the kind `screen.compile`. Database triggers make it due in the transaction of the change: a publication or its end, a new or revoked device, and a change of the venue's zone, locale, hours, branding name or logo. The change and its job therefore exist together or not at all.
+- Each screen has at most one job of the kind `screen.compile`. Database triggers make it due in the transaction of the change: a publication or its end, a new device, and a change of the venue's zone, locale, hours, branding name or logo. The change and its job therefore exist together or not at all.
 - The compiler locks the job, reads the schedule, reserves the generation, stores the signed manifest and sets the next due time, 12 hours later, in one transaction. A crash undoes all of it. A change that commits meanwhile waits for the lock and then makes the job due again.
+- A compiler can hang. Its transaction has two seconds, and PostgreSQL ends its session 1.5 seconds later at most. The API waits four seconds for a lock, so the change is stored and not undone.
+- A revocation queues no job and therefore never waits for a compiler. A manifest that is being compiled for the revoked device is not stored, or the device can no longer read it.
+- At most three writes of one organization run at a time in an API process. The others wait without a database connection. Revocations are counted separately.
 - Changes of one venue follow each other through an advisory lock, and jobs are locked in the order of the screen IDs. Two publications can therefore not block each other.
 - The compiler reads everything again: approval, usage rights and intervals. It includes every publication that starts before the lease ends. Media ends with its usage rights. A logo has no end in the manifest, so it is left out once its rights end within the lease, up to 96 hours early.
-- A job without a device ends. The confirmation of the next device creates it again.
-- After five failed attempts the compiler logs an error and tries again every hour. The screen keeps its last manifest until the lease ends.
+- A job without a device ends at its next run. The confirmation of the next device creates it again.
+- After five failed attempts the compiler logs an error and tries again every hour. A change that arrives meanwhile is compiled at once. The screen keeps its last manifest until the lease ends.
 
 ## Status
 

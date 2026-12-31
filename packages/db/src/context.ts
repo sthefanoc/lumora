@@ -1,3 +1,4 @@
+import { JOB_TRANSACTION_MS } from './client.ts';
 import { Prisma, type PrismaClient } from './generated/client.ts';
 
 /** A person whose token the caller has verified. */
@@ -113,30 +114,50 @@ export class LeaseLostError extends Error {
  * Runs `work` in the organization of a leased job. The database derives the
  * organization from the lease in every statement. The lock on the job keeps
  * other workers from claiming it until the transaction ends, so a result is
- * stored either under a valid lease or not at all.
+ * stored either under a valid lease or not at all. Changes of a schedule wait
+ * for the lock, so the transaction must be short.
  */
 export function withJob<T>(
   database: PrismaClient,
   { organizationId, id, leaseToken }: JobLease,
   work: (transaction: Transaction) => Promise<T>,
 ): Promise<T> {
-  return database.$transaction(async (transaction) => {
-    await configure(transaction, {
-      context: 'worker',
-      organization_id: organizationId,
-      job_id: id,
-      lease_token: leaseToken,
-    });
-    // The columns are compared again after waiting for a lock.
-    const rows = await transaction.$queryRaw<unknown[]>(Prisma.sql`
+  return database.$transaction(
+    async (transaction) => {
+      await configure(transaction, {
+        context: 'worker',
+        organization_id: organizationId,
+        job_id: id,
+        lease_token: leaseToken,
+      });
+      // The columns are compared again after waiting for a lock.
+      const rows = await transaction.$queryRaw<unknown[]>(Prisma.sql`
       SELECT 1 FROM public.jobs
       WHERE organization_id = ${organizationId}::uuid AND id = ${id}::uuid
         AND lease_token = ${leaseToken}::uuid
         AND leased_until > statement_timestamp()
       FOR UPDATE`);
-    if (rows.length === 0) throw new LeaseLostError();
-    return work(transaction);
+      if (rows.length === 0) throw new LeaseLostError();
+      return withinLimit(work(transaction));
+    },
+    { timeout: JOB_TRANSACTION_MS },
+  );
+}
+
+/** Prisma rolls back in time, but waits for work that never ends. */
+async function withinLimit<T>(work: Promise<T>): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const limit = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () => reject(new Error('The transaction of the job took too long')),
+      JOB_TRANSACTION_MS,
+    );
   });
+  try {
+    return await Promise.race([work, limit]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function setContext(

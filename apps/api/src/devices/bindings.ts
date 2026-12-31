@@ -196,26 +196,30 @@ export class BindingsController {
     const result = await this.#revokeAsOperator(request, id, reason);
     if (result) return { id, status: 'revoked' };
 
-    return this.#tenancy.organization(request, async (scope) => {
-      const { screenId, venueId } = await findBinding(scope, id);
-      scope.requireAdministrator();
-      const count = await scope.transaction.$executeRaw(Prisma.sql`
+    return this.#tenancy.organization(
+      request,
+      async (scope) => {
+        const { screenId, venueId } = await findBinding(scope, id);
+        scope.requireAdministrator();
+        const count = await scope.transaction.$executeRaw(Prisma.sql`
         UPDATE public.bindings
         SET status = 'revoked', revoked_at = clock_timestamp(),
           revocation_reason = ${reason}
         WHERE organization_id = ${scope.organizationId}::uuid
           AND id = ${id}::uuid AND status <> 'revoked'`);
-      // A repeated request changes nothing and succeeds.
-      if (count > 0) {
-        await scope.audit({
-          action: 'binding.revoked',
-          targetType: 'binding',
-          targetId: id,
-          details: { venueId, screenId, reason },
-        });
-      }
-      return { id, status: 'revoked' };
-    });
+        // A repeated request changes nothing and succeeds.
+        if (count > 0) {
+          await scope.audit({
+            action: 'binding.revoked',
+            targetType: 'binding',
+            targetId: id,
+            details: { venueId, screenId, reason },
+          });
+        }
+        return { id, status: 'revoked' };
+      },
+      { urgent: true },
+    );
   }
 
   /** Undefined when the caller is not an operator. */

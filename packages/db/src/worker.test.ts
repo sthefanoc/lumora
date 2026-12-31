@@ -34,7 +34,11 @@ let b: Tenant;
 
 beforeAll(async () => {
   test = await createTestDatabase();
-  database = createDatabase({ url: test.workerUrl, maxConnections: 4 });
+  database = createDatabase({
+    role: 'lumora_worker',
+    url: test.workerUrl,
+    maxConnections: 4,
+  });
   admin = new pg.Client({ connectionString: test.adminUrl });
   runtime = new pg.Client({ connectionString: test.workerUrl });
   await Promise.all([admin.connect(), runtime.connect()]);

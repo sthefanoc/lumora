@@ -32,7 +32,10 @@ export class Workbench {
   private constructor(service: TestService, admin: pg.Client) {
     this.service = service;
     this.admin = admin;
-    this.worker = createDatabase({ url: service.database.workerUrl });
+    this.worker = createDatabase({
+      role: 'lumora_worker',
+      url: service.database.workerUrl,
+    });
   }
 
   static async start(service: TestService): Promise<Workbench> {

@@ -1,5 +1,6 @@
 import {
   finishJob,
+  postponeFailedJob,
   postponeJob,
   storeManifest,
   withJob,
@@ -74,7 +75,10 @@ export function compileScreens({
     /** The queue logs it as an error. The screen keeps its last manifest. */
     giveUp: (job) =>
       withJob(database, job, (transaction) =>
-        postponeJob(transaction, job, { delayMs: HOUR_MS, attempts: 0 }),
+        postponeFailedJob(transaction, job, {
+          delayMs: HOUR_MS,
+          attempts: 0,
+        }),
       ),
   };
 }

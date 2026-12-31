@@ -2,7 +2,12 @@ import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { assertRuntimeRole, createDatabase } from './client.ts';
+import {
+  assertRuntimeRole,
+  createDatabase,
+  JOB_TRANSACTION_MS,
+  TIMEOUTS,
+} from './client.ts';
 import { prisma } from './deploy.ts';
 import { findSchemaProblems } from './guard.ts';
 import { breakingStatements } from './migrations.ts';
@@ -357,6 +362,35 @@ describe('functions with the rights of their owner', () => {
   });
 });
 
+describe('time limits', () => {
+  it.each(['lumora_api', 'lumora_worker'] as const)(
+    'are enforced by the server for %s',
+    async (role) => {
+      const url = role === 'lumora_api' ? test.apiUrl : test.workerUrl;
+      const database = createDatabase({ role, url });
+      try {
+        const [limits] = await database.$queryRaw<unknown[]>`
+          SELECT current_setting('statement_timeout')::interval = make_interval(secs => ${TIMEOUTS[role].statement / 1000}) AS statement,
+            current_setting('lock_timeout')::interval = make_interval(secs => ${TIMEOUTS[role].lock / 1000}) AS lock,
+            current_setting('idle_in_transaction_session_timeout')::interval = make_interval(secs => ${TIMEOUTS[role].idleInTransaction / 1000}) AS idle`;
+        expect(limits).toEqual({ statement: true, lock: true, idle: true });
+      } finally {
+        await database.$disconnect();
+      }
+    },
+  );
+
+  it('let the API outlast a stalled worker within its own transaction', () => {
+    const { lumora_api: api, lumora_worker: worker } = TIMEOUTS;
+    const longest =
+      JOB_TRANSACTION_MS + Math.max(worker.statement, worker.idleInTransaction);
+    expect(api.lock).toBeGreaterThan(longest);
+    expect(api.statement).toBeGreaterThan(api.lock);
+    // The default of Prisma for an interactive transaction.
+    expect(api.statement).toBeLessThan(5000);
+  });
+});
+
 describe('assertRuntimeRole', () => {
   it.each(['lumora_api', 'lumora_worker'] as const)(
     'accepts only %s',
@@ -367,7 +401,7 @@ describe('assertRuntimeRole', () => {
         [test.ownerUrl, null],
         [test.adminUrl, null],
       ] as const) {
-        const database = createDatabase({ url });
+        const database = createDatabase({ role: 'lumora_api', url });
         try {
           const check = assertRuntimeRole(database, role);
           if (member === role) await expect(check).resolves.toBeUndefined();
@@ -382,7 +416,10 @@ describe('assertRuntimeRole', () => {
   it('refuses a login that is a member of both services', async () => {
     const both = new URL(test.workerUrl);
     await admin.query(`GRANT lumora_api TO ${both.username}`);
-    const database = createDatabase({ url: test.workerUrl });
+    const database = createDatabase({
+      role: 'lumora_worker',
+      url: test.workerUrl,
+    });
     try {
       for (const role of ['lumora_api', 'lumora_worker'] as const) {
         await expect(assertRuntimeRole(database, role)).rejects.toThrow(role);

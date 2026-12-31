@@ -95,7 +95,7 @@ Each job has a private temporary directory that is deleted when the job ends. A 
 
 Jobs are rows in PostgreSQL. `app.claim_job` leases one due job for two minutes, and the worker renews the lease every 30 seconds. The worker's role sees no organization until it has claimed a job. Inside `withJob`, the database derives the organization from the lease in every statement and locks the job. A worker that has lost its lease can therefore store nothing. Any number of workers can run at the same time.
 
-- A failed attempt is repeated after 30 seconds, then after twice as long each time. A crash counts as an attempt once the lease has ended. After five attempts the job is given up.
+- A failed attempt is repeated after 30 seconds, then after twice as long each time. A change since the claim is worked on at once. A crash counts as an attempt once the lease has ended. After five attempts the job is given up.
 - SIGTERM stops the current conversion and returns the job without counting the attempt.
 - A clean-up job runs 24 hours after the start of each upload. It ends uploads that nobody completed and deletes the source and all files that the asset does not refer to. It never deletes the file of a ready asset.
 - A `screen.compile` job belongs to one screen and stays as long as the screen has a device.
@@ -107,7 +107,8 @@ To add a kind of job, extend `JobKind` in `packages/db/src/jobs.ts`, write a `Ha
 The compiler in `apps/worker/src/compiler` turns the current publications of a screen into the next signed manifest. [Decision 0015](decisions/0015-publishing-and-compilation.md) explains the steps and what makes a compilation due.
 
 - A change is compiled within about a second. Without a change, a job renews the lease of 96 hours every 12 hours.
-- Signing happens inside the transaction, which has five seconds. A key service must answer well within that time. A revocation of the device waits for it.
+- Signing happens inside the transaction, which has two seconds. A key service must answer well within that time.
+- PostgreSQL ends the session of a worker that hangs in a transaction after 1.5 seconds more. Until then publications and device replacements for that screen wait. The revocation of a device never waits.
 - Watch the log for `job_given_up` with the kind `screen.compile`. The screen then keeps its last manifest, and shows the neutral slate when that lease ends.
 
 The [manifest keys](decisions/0012-manifest-format-and-signing-keys.md#keys) of an environment belong in its managed secret storage. Create one with `openssl genpkey -algorithm ed25519 -out manifest.pem` and give the worker the path of the file. Only the user of the worker may read it. To rotate, change both variables and restart the worker. `pnpm dev:up` creates a key for development.

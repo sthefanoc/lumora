@@ -2,7 +2,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import {
   claimJob,
   LeaseLostError,
-  postponeJob,
+  postponeFailedJob,
   renewLease,
   withJob,
   type ClaimedJob,
@@ -89,7 +89,7 @@ export async function runNextJob(
     if (stopping) log('info', 'job_returned', fields);
     else log('error', 'job_failed', { ...fields, ...describeError(error) });
     await withJob(database, job, (transaction) =>
-      postponeJob(
+      postponeFailedJob(
         transaction,
         job,
         stopping

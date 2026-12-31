@@ -1,5 +1,4 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { setTimeout as delay } from 'node:timers/promises';
 import { withJob } from '@lumora/db';
 import { advanceGenerations } from '@lumora/db/deploy';
 import { compactVerify, importJWK } from 'jose';
@@ -1420,23 +1419,21 @@ describe('generations', () => {
     expect(await store(5)).toEqual([{ stored: false }]);
     await expect(store(1)).rejects.toThrow();
 
-    // A revocation waits for the running compilation, which ends first.
-    let revocation: ReturnType<typeof revoke> | undefined;
-    const slot = await compiler.publish(a.id, screenId, key, async (next) => {
-      revocation = revoke(a.administrator, device.bindingId);
-      void revocation.catch(() => {});
-      await delay(200);
-      return signManifest(fixturePayload(next), key);
-    });
-    expect(slot?.generation).toBe(2);
-    expect((await revocation)?.status).toBe(200);
-    expect(await store(2)).toEqual([{ stored: false }]);
+    // A revocation does not wait for the running compilation, which then fails.
+    await expect(
+      compiler.publish(a.id, screenId, key, async (next) => {
+        const { status } = await revoke(a.administrator, device.bindingId);
+        expect(status).toBe(200);
+        return signManifest(fixturePayload(next), key);
+      }),
+    ).rejects.toThrow('no longer current');
+    expect(await store(1)).toEqual([{ stored: false }]);
     expect(await compiler.publish(a.id, screenId, key)).toBeNull();
-    expect(await counter(screenId)).toBe(2);
+    expect(await counter(screenId)).toBe(1);
   });
 
   it('come only from the leased compile job of the same screen', async () => {
-    const { screenId } = await pair();
+    const { screenId, device } = await pair();
     const other = await pair();
     const job = await compiler.lease(a.id, screenId);
     const reserve = (organizationId: string, target: string) =>
@@ -1452,11 +1449,29 @@ describe('generations', () => {
       await compiler.database.$queryRaw`
         SELECT * FROM app.reserve_generation(${a.id}::uuid, ${screenId}::uuid)`,
     ).toEqual([]);
+    // Also when binding and generation of the other screen are right.
+    const store = (target: string, bindingId: string) =>
+      withJob(
+        compiler.database,
+        job,
+        (transaction) => transaction.$queryRaw`
+          SELECT app.store_manifest(${a.id}::uuid, ${target}::uuid,
+            ${bindingId}::uuid, 1::bigint, 1, 'x', sha256('x'), now(),
+            now() + interval '1 hour') AS stored`,
+      );
+    await admin.query('UPDATE screens SET generation = 1 WHERE id = ANY ($1)', [
+      [screenId, other.screenId],
+    ]);
+    expect(await store(other.screenId, other.device.bindingId)).toEqual([
+      { stored: false },
+    ]);
+    expect(await store(screenId, device.bindingId)).toEqual([{ stored: true }]);
+
     await admin.query(`UPDATE jobs SET kind = 'asset.clean' WHERE id = $1`, [
       job.id,
     ]);
     expect(await reserve(a.id, screenId)).toEqual([]);
-    expect(await counter(screenId)).toBe(0);
+    expect(await counter(screenId)).toBe(1);
   });
 
   it('exceed what a player accepted before a restore', async () => {

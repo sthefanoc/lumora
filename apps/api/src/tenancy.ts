@@ -11,6 +11,7 @@ import type { FastifyRequest } from 'fastify';
 import type { Person } from './authentication.ts';
 import { ApiError, invalidField } from './errors.ts';
 import { uuid } from './http.ts';
+import { Limiter } from './limiter.ts';
 
 export const DATABASE = Symbol('database');
 
@@ -62,9 +63,18 @@ export interface TenantScope {
   audit: (entry: AuditEntry) => Promise<void>;
 }
 
+/**
+ * Requests of one organization that may write at the same time. A write can
+ * wait for a lock and holds one of the ten connections meanwhile, so one
+ * organization must not use them all.
+ */
+const CONCURRENT_WRITES = 3;
+const WRITE_WAIT_MS = 5000;
+
 @Injectable()
 export class Tenancy {
   readonly #database: PrismaClient;
+  readonly #writes = new Limiter(CONCURRENT_WRITES, WRITE_WAIT_MS);
 
   constructor(@Inject(DATABASE) database: PrismaClient) {
     this.#database = database;
@@ -93,14 +103,26 @@ export class Tenancy {
 
   /**
    * Runs `work` in the organization of the request header, or in the caller's
-   * only membership. Every use of an operator grant is audited.
+   * only membership. Every use of an operator grant is audited. `urgent`
+   * writes do not queue behind the other writes of the organization.
    */
   async organization<T>(
     request: FastifyRequest,
     work: (scope: TenantScope) => Promise<T>,
+    { urgent = false } = {},
+  ): Promise<T> {
+    const organizationId = await this.#requestedOrganization(request);
+    const run = () => this.#inOrganization(request, organizationId, work);
+    if (request.method === 'GET') return run();
+    return this.#writes.run(`${organizationId} ${urgent}`, run);
+  }
+
+  async #inOrganization<T>(
+    request: FastifyRequest,
+    organizationId: string,
+    work: (scope: TenantScope) => Promise<T>,
   ): Promise<T> {
     const person = requirePerson(request);
-    const organizationId = await this.#requestedOrganization(request);
     const log: LoggedAuditEntry[] = [];
     let isMember = false;
     let grantUse: { operatorId: string; grantId: string } | undefined;

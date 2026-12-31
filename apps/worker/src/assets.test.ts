@@ -71,7 +71,11 @@ const log = createLog((line) => logs.push(line));
 
 beforeAll(async () => {
   test = await createTestDatabase();
-  database = createDatabase({ url: test.workerUrl, maxConnections: 6 });
+  database = createDatabase({
+    role: 'lumora_worker',
+    url: test.workerUrl,
+    maxConnections: 6,
+  });
   admin = new pg.Client({ connectionString: test.adminUrl });
   await admin.connect();
   storage = await openTestStorage();

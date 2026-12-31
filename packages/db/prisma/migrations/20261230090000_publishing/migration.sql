@@ -400,7 +400,8 @@ CREATE TRIGGER apply_venue AFTER UPDATE ON public.venues
     (NEW.time_zone, NEW.locale, NEW.hours, NEW.branding_name, NEW.logo_asset_id))
   EXECUTE FUNCTION app.apply_venue();
 
--- A new device needs its first manifest. Without a device the job ends.
+-- A new device needs its first manifest. A revocation queues nothing, so that it
+-- never waits for a compiler. The next run finds no device and ends the job.
 CREATE FUNCTION app.apply_binding() RETURNS trigger
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
 AS $$
@@ -411,8 +412,7 @@ END
 $$;
 -- contract: only adds a compile job to changes of the prior release
 CREATE TRIGGER apply_binding AFTER UPDATE ON public.bindings
-  FOR EACH ROW WHEN (OLD.status <> NEW.status
-    AND (OLD.status = 'current' OR NEW.status = 'current'))
+  FOR EACH ROW WHEN (OLD.status <> NEW.status AND NEW.status = 'current')
   EXECUTE FUNCTION app.apply_binding();
 
 -- Compares a play with the schedules of its device. A clock may differ by two

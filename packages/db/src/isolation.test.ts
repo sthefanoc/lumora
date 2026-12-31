@@ -80,7 +80,11 @@ let b: Tenant;
 
 beforeAll(async () => {
   test = await createTestDatabase();
-  database = createDatabase({ url: test.apiUrl, maxConnections: 4 });
+  database = createDatabase({
+    role: 'lumora_api',
+    url: test.apiUrl,
+    maxConnections: 4,
+  });
   admin = new pg.Client({ connectionString: test.adminUrl });
   runtime = new pg.Client({ connectionString: test.apiUrl });
   await Promise.all([admin.connect(), runtime.connect()]);
@@ -572,7 +576,11 @@ describe('without a valid context', () => {
   });
 
   it('does not keep a context after its transaction', async () => {
-    const single = createDatabase({ url: test.apiUrl, maxConnections: 1 });
+    const single = createDatabase({
+      role: 'lumora_api',
+      url: test.apiUrl,
+      maxConnections: 1,
+    });
     try {
       const options = { identity: a.administrator, organizationId: a.id };
       const inside = await withOrganization(single, options, (transaction) =>

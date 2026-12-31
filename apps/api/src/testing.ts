@@ -166,7 +166,10 @@ export class TestService {
       PENDING_UPLOAD_LIMIT: '1000',
       ...environment,
     });
-    const connection = createDatabase({ url: config.databaseUrl });
+    const connection = createDatabase({
+      role: 'lumora_api',
+      url: config.databaseUrl,
+    });
     const logs: string[] = [];
     const app = await createApp(config, connection, {
       write: (line) => logs.push(line),

@@ -44,6 +44,7 @@ export const errorCodes = {
   rate_limited: 429,
   internal_error: 500,
   identity_provider_unavailable: 503,
+  service_busy: 503,
   storage_unavailable: 503,
 } as const;
 
@@ -100,6 +101,9 @@ export class ApiError extends Error {
 
 export const rateLimited = (retryAfterSeconds: number) =>
   new ApiError('rate_limited', [], retryAfterSeconds);
+
+/** Nothing was stored. The same request can succeed a moment later. */
+export const serviceBusy = () => new ApiError('service_busy', [], 1);
 
 export const invalidField = (path: string, code: FieldErrorCode) =>
   new ApiError('invalid_request', [{ path, code }]);
@@ -165,6 +169,14 @@ export class ErrorFilter implements ExceptionFilter {
     const { code, fieldErrors, retryAfterSeconds } = toApiError(error);
     const status = errorCodes[code];
 
+    // Every known way to lose a right has its own check, so many of these mean
+    // a faulty policy.
+    if (!(error instanceof ApiError) && code === 'forbidden') {
+      request.log.warn(
+        { error: { ...describe(error), database: databaseError(error)?.code } },
+        'write_refused',
+      );
+    }
     if (status >= 500) request.log.error({ error: describe(error) }, code);
     if (status === 401) {
       void reply.header('WWW-Authenticate', 'Bearer error="invalid_token"');
@@ -181,6 +193,7 @@ export class ErrorFilter implements ExceptionFilter {
 function toApiError(error: unknown): ApiError {
   if (error instanceof ApiError) return error;
   if (isPolicyRefusal(error)) return new ApiError('forbidden');
+  if (isTimeout(error)) return serviceBusy();
   // Errors of Fastify and Nest carry a status. Their messages can repeat input.
   const status =
     error instanceof HttpException
@@ -206,6 +219,24 @@ function toApiError(error: unknown): ApiError {
  * same code, but is a fault of the service and stays an internal error.
  */
 function isPolicyRefusal(error: unknown): boolean {
+  const { code, message } = databaseError(error) ?? {};
+  // The server writes messages in its own language, so set lc_messages to
+  // English. The log shows a refusal that is mapped wrongly.
+  return code === '42501' && !message?.startsWith('permission denied');
+}
+
+/** Lock, statement and idle limits of PostgreSQL, and those of Prisma. */
+function isTimeout(error: unknown): boolean {
+  return (
+    ['55P03', '57014', '25P03'].includes(databaseError(error)?.code ?? '') ||
+    (error instanceof Error && 'code' in error && error.code === 'P2028')
+  );
+}
+
+/** The error of PostgreSQL inside an error of Prisma. */
+function databaseError(
+  error: unknown,
+): { code: string; message: string } | undefined {
   let current = error;
   for (let depth = 0; depth < 5 && current instanceof Error; depth += 1) {
     const { meta, cause } = current as {
@@ -216,12 +247,12 @@ function isPolicyRefusal(error: unknown): boolean {
       originalCode?: unknown;
       originalMessage?: unknown;
     };
-    if (originalCode === '42501') {
-      return !String(originalMessage).startsWith('permission denied');
+    if (typeof originalCode === 'string') {
+      return { code: originalCode, message: String(originalMessage) };
     }
     current = meta?.driverAdapterError ?? cause;
   }
-  return false;
+  return undefined;
 }
 
 /** Database messages can contain values, so only the code and stack remain. */

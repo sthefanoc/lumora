@@ -3,7 +3,10 @@ import { createApp } from './app.ts';
 import { loadConfig } from './config.ts';
 
 const config = loadConfig(process.env);
-const database = createDatabase({ url: config.databaseUrl });
+const database = createDatabase({
+  role: 'lumora_api',
+  url: config.databaseUrl,
+});
 await assertRuntimeRole(database, 'lumora_api');
 
 const app = await createApp(config, database);

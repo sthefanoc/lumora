@@ -29,7 +29,10 @@ const manifestKey = localManifestKey(
   config.manifestKey.kid,
   await readFile(config.manifestKey.file, 'utf8'),
 );
-const database = createDatabase({ url: config.databaseUrl });
+const database = createDatabase({
+  role: 'lumora_worker',
+  url: config.databaseUrl,
+});
 await assertRuntimeRole(database, 'lumora_worker');
 
 const workDirectory = tmpdir();

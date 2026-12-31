@@ -231,7 +231,10 @@ export class TestCompiler {
   static async start({ adminUrl, workerUrl }: TestDatabase) {
     const admin = new pg.Client({ connectionString: adminUrl });
     await admin.connect();
-    return new TestCompiler(createDatabase({ url: workerUrl }), admin);
+    return new TestCompiler(
+      createDatabase({ role: 'lumora_worker', url: workerUrl }),
+      admin,
+    );
   }
 
   /** Leases the compile job of a screen without waiting until it is due. */
