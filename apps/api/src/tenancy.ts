@@ -1,5 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import {
+  hasAccess,
   withIdentity,
   withOrganization,
   type Access,
@@ -64,23 +65,85 @@ export interface TenantScope {
 }
 
 /**
- * Requests of one organization that may write at the same time. A write can
- * wait for a lock and holds one of the ten connections meanwhile, so one
- * organization must not use them all.
+ * How much of the ten connections of a process a signed-in person and an
+ * organization can use at a time. A request first takes a place of the person,
+ * so a flood waits behind itself and never in the queue of the organization.
+ * One person has fewer places than the organization, which leaves one to the
+ * other members. Reading waits for no lock and needs no place of the
+ * organization.
  */
-const CONCURRENT_WRITES = 3;
-const WRITE_WAIT_MS = 5000;
+const PLACES = {
+  person: { read: 2, write: 2, urgent: 1 },
+  organization: { write: 3, urgent: 3 },
+};
+type Lane = keyof typeof PLACES.person;
+const WAIT_MS = 5000;
+
+export interface RequestOptions {
+  /** For a write that must not wait for others, such as a revocation. */
+  urgent?: boolean;
+}
 
 @Injectable()
 export class Tenancy {
   readonly #database: PrismaClient;
-  readonly #writes = new Limiter(CONCURRENT_WRITES, WRITE_WAIT_MS);
+  readonly #people = {
+    read: new Limiter(PLACES.person.read, WAIT_MS),
+    write: new Limiter(PLACES.person.write, WAIT_MS),
+    urgent: new Limiter(PLACES.person.urgent, WAIT_MS),
+  };
+  readonly #organizations = {
+    write: new Limiter(PLACES.organization.write, WAIT_MS),
+    urgent: new Limiter(PLACES.organization.urgent, WAIT_MS),
+  };
 
   constructor(@Inject(DATABASE) database: PrismaClient) {
     this.#database = database;
   }
 
-  async identity<T>(
+  /** Runs `work` with the caller's own records. */
+  identity<T>(
+    request: FastifyRequest,
+    work: (scope: IdentityScope) => Promise<T>,
+    options: RequestOptions = {},
+  ): Promise<T> {
+    return this.#inPlaceOfPerson(request, options, () =>
+      this.#identity(request, work),
+    );
+  }
+
+  /**
+   * Runs `work` in the organization of the request header, or in the caller's
+   * only membership. Every use of an operator grant is audited.
+   */
+  organization<T>(
+    request: FastifyRequest,
+    work: (scope: TenantScope) => Promise<T>,
+    options: RequestOptions = {},
+  ): Promise<T> {
+    return this.#inPlaceOfPerson(request, options, (lane) =>
+      this.#organization(request, lane, work),
+    );
+  }
+
+  /** The methods with `#` run inside this place and must not take another. */
+  #inPlaceOfPerson<T>(
+    request: FastifyRequest,
+    { urgent = false }: RequestOptions,
+    work: (lane: Lane) => Promise<T>,
+  ): Promise<T> {
+    const { issuer, subject } = requirePerson(request);
+    const lane = urgent
+      ? 'urgent'
+      : request.method === 'GET'
+        ? 'read'
+        : 'write';
+    return this.#people[lane].run(JSON.stringify([issuer, subject]), () =>
+      work(lane),
+    );
+  }
+
+  async #identity<T>(
     request: FastifyRequest,
     work: (scope: IdentityScope) => Promise<T>,
   ): Promise<T> {
@@ -101,50 +164,41 @@ export class Tenancy {
     return result;
   }
 
-  /**
-   * Runs `work` in the organization of the request header, or in the caller's
-   * only membership. Every use of an operator grant is audited. `urgent`
-   * writes do not queue behind the other writes of the organization.
-   */
-  async organization<T>(
+  async #organization<T>(
     request: FastifyRequest,
-    work: (scope: TenantScope) => Promise<T>,
-    { urgent = false } = {},
-  ): Promise<T> {
-    const organizationId = await this.#requestedOrganization(request);
-    const run = () => this.#inOrganization(request, organizationId, work);
-    if (request.method === 'GET') return run();
-    return this.#writes.run(`${organizationId} ${urgent}`, run);
-  }
-
-  async #inOrganization<T>(
-    request: FastifyRequest,
-    organizationId: string,
+    lane: Lane,
     work: (scope: TenantScope) => Promise<T>,
   ): Promise<T> {
     const person = requirePerson(request);
+    const organizationId = await this.#requestedOrganization(request);
+    const context = { identity: person, organizationId, requestId: request.id };
     const log: LoggedAuditEntry[] = [];
     let isMember = false;
     let grantUse: { operatorId: string; grantId: string } | undefined;
 
+    const run = () =>
+      withOrganization(this.#database, context, async (transaction, access) => {
+        const scope = createScope(
+          { transaction, access, organizationId, request },
+          log,
+        );
+        if (access === 'operator') grantUse = await findGrantUse(scope);
+        else isMember = true;
+        if (access !== 'editor' && !person.mfa) {
+          throw new ApiError('mfa_required');
+        }
+        if (grantUse) await recordGrantUse(scope, request, grantUse.grantId);
+        return work(scope);
+      });
     try {
-      const result = await withOrganization(
-        this.#database,
-        { identity: person, organizationId, requestId: request.id },
-        async (transaction, access) => {
-          const scope = createScope(
-            { transaction, access, organizationId, request },
-            log,
-          );
-          if (access === 'operator') grantUse = await findGrantUse(scope);
-          else isMember = true;
-          if (access !== 'editor' && !person.mfa) {
-            throw new ApiError('mfa_required');
-          }
-          if (grantUse) await recordGrantUse(scope, request, grantUse.grantId);
-          return work(scope);
-        },
-      );
+      // Nobody without access may use a place of the organization. The
+      // transaction of the work checks the access again.
+      const result =
+        lane === 'read'
+          ? await run()
+          : (await hasAccess(this.#database, context))
+            ? await this.#organizations[lane].run(organizationId, run)
+            : { accessible: false as const };
       if (!result.accessible) throw new ApiError('not_found');
       writeLog(request, log);
       return result.value;
@@ -167,7 +221,7 @@ export class Tenancy {
 
   /** The caller as an operator, for a request without access. */
   #findOperator(request: FastifyRequest): Promise<string | undefined> {
-    return this.identity(request, async ({ transaction }) => {
+    return this.#identity(request, async ({ transaction }) => {
       const operator = await transaction.platformOperator.findFirst({
         select: { id: true },
       });
@@ -184,7 +238,7 @@ export class Tenancy {
       }
       return parsed.data;
     }
-    const memberships = await this.identity(request, ({ transaction }) =>
+    const memberships = await this.#identity(request, ({ transaction }) =>
       transaction.membership.findMany({
         select: { organizationId: true },
         take: 2,

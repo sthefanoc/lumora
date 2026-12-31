@@ -10,11 +10,12 @@ import { DOWNLOAD_URL_SECONDS, mediaKey } from '@lumora/storage';
 import { openTestStorage } from '@lumora/storage/testing';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { playbackEvent } from '../devices/testing.ts';
+import { claimScreen, playbackEvent } from '../devices/testing.ts';
 import {
   acceptInvitation,
   TestService,
   unknownId,
+  type Answer,
   type Client,
   type Tenant,
 } from '../testing.ts';
@@ -1502,6 +1503,116 @@ describe('a compiler that hangs', () => {
     await administrator.publish(notice, [screenId], options);
     expect(await count(stored, [notice.id])).toBe(1);
   }, 10_000);
+});
+
+describe('a flood of requests by one person', () => {
+  it.each(['an outsider', 'a member'])(
+    'by %s does not hold up another member or organization',
+    async (kind) => {
+      const tenant = await service.createTenant(operator, randomUUID());
+      const victim = new Author(tenant.administrator, tenant.id);
+      const flooder = new Author(
+        kind === 'a member' ? tenant.editor : service.client(randomUUID()),
+        tenant.id,
+      );
+      const screenId = await bench.createScreen(tenant);
+      const rounds = 5;
+      const bindings: string[] = [];
+      for (let round = 0; round < rounds; round += 1) {
+        // Each new device replaces the last one, so revoke pending ones.
+        const { bindingId } = await claimScreen(service, tenant, screenId);
+        bindings.push(bindingId);
+      }
+
+      let open = 0;
+      const statuses = new Set<number>();
+      const send = async (route: string, body: object) => {
+        open += 1;
+        const { status } = await flooder.request('POST', route, body);
+        open -= 1;
+        statuses.add(status);
+      };
+      const flood = Array.from({ length: 2000 }, () => [
+        send(`/bindings/${randomUUID()}/revoke`, { reason: 'lost' }),
+        send('/notices', noticeBody(tenant.venues[0])),
+      ]).flat();
+      expect(open).toBe(4000);
+      // Checking 4,000 tokens keeps the process busy at first. Go on once a
+      // timer is on time again and the requests wait for their turn.
+      for (let late = Infinity; late > 50;) {
+        const started = Date.now();
+        await delay(20);
+        late = Date.now() - started - 20;
+      }
+
+      const timed = async (request: Promise<Answer>) => {
+        const started = Date.now();
+        const { status } = await request;
+        const elapsed = Date.now() - started;
+        if (process.env.SHOW) console.log(kind, status, elapsed);
+        return { status, prompt: elapsed < 1500 };
+      };
+      for (const bindingId of bindings) {
+        const results = await Promise.all([
+          timed(
+            victim.request('POST', `/bindings/${bindingId}/revoke`, {
+              reason: 'lost',
+            }),
+          ),
+          timed(
+            victim.request('POST', '/notices', noticeBody(tenant.venues[0])),
+          ),
+          timed(stranger.request('POST', '/notices', noticeBody(b.venues[0]))),
+          timed(stranger.request('GET', `/venues/${b.venues[0]}`)),
+        ]);
+        expect(results).toEqual(
+          [200, 201, 201, 200].map((status) => ({ status, prompt: true })),
+        );
+      }
+      expect(open).toBeGreaterThan(1000);
+      await Promise.all(flood);
+      expect(statuses).toEqual(
+        new Set(kind === 'a member' ? [201, 404, 503] : [404, 503]),
+      );
+    },
+    60_000,
+  );
+
+  it('is refused before it can wait for a place of the organization', async () => {
+    const tenant = await service.createTenant(operator, randomUUID());
+    const outsider = new Author(service.client(randomUUID()), tenant.id);
+    const send = (person: Author) =>
+      person.request('POST', '/notices', noticeBody(tenant.venues[0]));
+    const blocker = new pg.Client({
+      connectionString: service.database.adminUrl,
+    });
+    await blocker.connect();
+    try {
+      await blocker.query('BEGIN');
+      await blocker.query('LOCK TABLE notices IN SHARE MODE');
+      // Two members use all three places.
+      const members = [
+        tenant.administrator,
+        tenant.administrator,
+        tenant.editor,
+      ].map((client) => send(new Author(client, tenant.id)));
+      for (let waiting = 0; waiting < 3;) {
+        const { rowCount } = await bench.admin.query(
+          `SELECT FROM pg_locks WHERE NOT granted
+             AND relation = 'notices'::regclass`,
+        );
+        waiting = rowCount ?? 0;
+        await delay(20);
+      }
+      const answer = await Promise.race([send(outsider), delay(1000)]);
+      expect(answer).toMatchObject(notFound);
+      await blocker.query('COMMIT');
+      const statuses = (await Promise.all(members)).map(({ status }) => status);
+      expect(statuses).toEqual([201, 201, 201]);
+    } finally {
+      await blocker.end();
+    }
+  });
 });
 
 describe('simultaneous changes', () => {

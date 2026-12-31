@@ -84,7 +84,7 @@ The field codes are `required`, `invalid_value`, `too_short`, `too_long`, `unkno
 
 If a right ends during a request, the database refuses the write and the answer is 403 `forbidden`. The log has a warning `write_refused` with the database code. This is rare, so repeated warnings point to a faulty row policy. A missing privilege of the runtime role is a fault and stays a 500. PostgreSQL tells the two apart only by its message, so keep `lc_messages` in English.
 
-`service_busy` means that a write waited too long. Nothing was stored, and the same request can be repeated after `Retry-After`. At most three writes of an organization run at a time in one API process, so its waiting requests leave connections to others. Revocations of devices have their own three places.
+`service_busy` means that a write waited too long. Nothing was stored, and the same request can be repeated after `Retry-After`. In one API process a person has two places for writes, two for reads and one for revocations of devices. An organization has three places for writes and three for revocations. A request takes a place of the organization only after its access is confirmed. The rest wait without a database connection.
 
 ## Publishing
 

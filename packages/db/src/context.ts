@@ -59,6 +59,17 @@ export async function withOrganization<T>(
   return { accessible: false };
 }
 
+/** Whether the caller can reach the organization, in short transactions. */
+export async function hasAccess(
+  database: PrismaClient,
+  options: ContextOptions & { organizationId: string },
+): Promise<boolean> {
+  const { accessible } = await withOrganization(database, options, () =>
+    Promise.resolve(),
+  );
+  return accessible;
+}
+
 /** A device with a resolved access token. */
 export interface DeviceSession {
   tokenHash: Uint8Array;

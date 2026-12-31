@@ -228,37 +228,41 @@ export class BindingsController {
     bindingId: string,
     reason: string,
   ): Promise<RevocationOutcome | undefined> {
-    return this.#tenancy.identity(request, async (scope) => {
-      const operator = await scope.transaction.platformOperator.findFirst({
-        select: { id: true },
-      });
-      if (!operator) return undefined;
-      const operatorId = await requireOperator(scope, request);
-      const result = await revokeBindingAsOperator(scope.transaction, {
-        bindingId,
-        reason,
-      });
-      if (result.outcome === 'unknown') {
-        const error = new ApiError('not_found');
-        logDenial(request, error, {
-          operatorId,
-          organizationId: null,
-          grantId: null,
+    return this.#tenancy.identity(
+      request,
+      async (scope) => {
+        const operator = await scope.transaction.platformOperator.findFirst({
+          select: { id: true },
         });
-        throw error;
-      }
-      if (result.outcome === 'revoked') {
-        scope.logRecorded({
-          organizationId: result.organizationId,
-          actorOperatorId: operatorId,
-          action: 'binding.revoked',
-          targetType: 'binding',
-          targetId: bindingId,
-          details: { reason },
+        if (!operator) return undefined;
+        const operatorId = await requireOperator(scope, request);
+        const result = await revokeBindingAsOperator(scope.transaction, {
+          bindingId,
+          reason,
         });
-      }
-      return result;
-    });
+        if (result.outcome === 'unknown') {
+          const error = new ApiError('not_found');
+          logDenial(request, error, {
+            operatorId,
+            organizationId: null,
+            grantId: null,
+          });
+          throw error;
+        }
+        if (result.outcome === 'revoked') {
+          scope.logRecorded({
+            organizationId: result.organizationId,
+            actorOperatorId: operatorId,
+            action: 'binding.revoked',
+            targetType: 'binding',
+            targetId: bindingId,
+            details: { reason },
+          });
+        }
+        return result;
+      },
+      { urgent: true },
+    );
   }
 }
 
