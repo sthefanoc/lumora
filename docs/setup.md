@@ -1,6 +1,6 @@
 # Installation and operations
 
-This is a provisioning plan for the future implementation. No executable setup scripts exist yet.
+This is the provisioning plan. The [player operator guide](player-operations.md) covers the part that exists: the image of the player and the setup of a device.
 
 ## Lab baseline
 

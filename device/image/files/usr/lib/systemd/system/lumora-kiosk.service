@@ -1,0 +1,59 @@
+[Unit]
+Description=Lumora kiosk session
+# Wants, not Requires: without an agent the kiosk shows the neutral slate.
+Wants=lumora-agent.service systemd-logind.service dbus.socket
+After=lumora-agent.service systemd-logind.service dbus.socket
+After=systemd-user-sessions.service getty@tty1.service
+Conflicts=getty@tty1.service
+ConditionPathExists=/dev/tty1
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/labwc -C /opt/lumora/kiosk/labwc -S "/opt/lumora/bin/node /opt/lumora/kiosk.js"
+Restart=always
+RestartSec=5
+# This is the automatic login: a session of an account without a password.
+User=lumora-kiosk
+PAMName=login
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+StandardInput=tty-fail
+StandardOutput=journal
+StandardError=journal
+UtmpIdentifier=tty1
+UtmpMode=user
+SupplementaryGroups=video render
+Environment=HOME=/run/lumora-kiosk XDG_CONFIG_HOME=/run/lumora-kiosk/config XDG_CACHE_HOME=/run/lumora-kiosk/cache
+RuntimeDirectory=lumora-kiosk
+RuntimeDirectoryMode=0700
+StateDirectory=lumora-kiosk
+StateDirectoryMode=0755
+OOMScoreAdjust=500
+
+# Chromium builds its own sandbox from user namespaces, so those stay allowed.
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+# ProtectHome would also hide /run/user, where the compositor has its socket.
+InaccessiblePaths=/home /root
+ReadWritePaths=-/run/user/901
+PrivateTmp=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+# The browser can reach the agent and nothing else.
+# The address filter is in user-901.slice.d, because the login moves the
+# processes out of this unit.
+
+[Install]
+WantedBy=graphical.target

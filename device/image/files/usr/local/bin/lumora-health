@@ -1,0 +1,43 @@
+#!/bin/sh
+# Prints each hardware fault that can hide lost playback records, one per line,
+# and then ends with 1. The argument replaces / in tests.
+root=${1:-}
+rtc=$root/sys/class/rtc/rtc0/since_epoch
+faults=0
+fault() {
+  echo "FAULT $1"
+  faults=1
+}
+
+if [ ! -e "$rtc" ]; then
+  fault 'rtc-missing: no hardware clock was found'
+elif ! before=$(cat "$rtc" 2>/dev/null) || [ -z "$before" ]; then
+  fault 'rtc-invalid: the hardware clock lost its power or cannot be read'
+else
+  sleep 2.5
+  after=$(cat "$rtc" 2>/dev/null)
+  system=$(date +%s)
+  if [ "${after:-0}" -le "$before" ]; then
+    fault 'rtc-stopped: the hardware clock does not advance'
+  else
+    offset=$((after - system))
+    echo "rtc offset from the system clock: $offset s"
+    if [ "${offset#-}" -gt 2 ]; then
+      fault 'rtc-offset: the clocks differ by more than 2 s'
+    fi
+  fi
+fi
+
+# The last entry for / is the one in use.
+options=$(awk '$2 == "/" { o = $4 } END { print o }' "$root/proc/mounts")
+case ",$options," in
+  *,ro,*) fault 'storage-read-only: the storage card refuses writes' ;;
+esac
+for file in "$root"/sys/fs/ext4/*/errors_count; do
+  [ -e "$file" ] || continue
+  count=$(cat "$file")
+  [ "$count" = 0 ] || fault "storage-errors: the file system recorded $count errors"
+done
+
+[ "$faults" = 0 ] && echo 'no faults'
+exit "$faults"
