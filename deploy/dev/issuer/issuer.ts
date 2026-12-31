@@ -34,6 +34,8 @@ interface Authorization {
   subject: string;
   mfa: boolean;
   nonce: string | null;
+  /** The client asked for the scope `offline_access`. */
+  offline: boolean;
   codeChallenge: string;
   redirectUri: string;
   expiresAt: number;
@@ -71,6 +73,7 @@ export function createTestIssuer(options: IssuerOptions): TestIssuer {
     .digest('base64url');
   const codes = new Map<string, Authorization>();
   const sessions = new Map<string, { subject: string; mfa: boolean }>();
+  const refreshTokens = new Map<string, { subject: string; mfa: boolean }>();
 
   const encode = (value: object) =>
     Buffer.from(JSON.stringify(value)).toString('base64url');
@@ -118,7 +121,7 @@ export function createTestIssuer(options: IssuerOptions): TestIssuer {
           jwks_uri: `${issuer}/jwks`,
           end_session_endpoint: `${issuer}/logout`,
           response_types_supported: ['code'],
-          grant_types_supported: ['authorization_code'],
+          grant_types_supported: ['authorization_code', 'refresh_token'],
           subject_types_supported: ['public'],
           id_token_signing_alg_values_supported: ['ES256'],
           code_challenge_methods_supported: ['S256'],
@@ -204,6 +207,7 @@ export function createTestIssuer(options: IssuerOptions): TestIssuer {
     codes.set(code, {
       ...person,
       nonce: query.get('nonce'),
+      offline: (query.get('scope') ?? '').split(' ').includes('offline_access'),
       codeChallenge,
       redirectUri,
       expiresAt: Date.now() + 60_000,
@@ -211,7 +215,30 @@ export function createTestIssuer(options: IssuerOptions): TestIssuer {
     redirect({ code });
   }
 
+  function createRefreshToken(person: { subject: string; mfa: boolean }) {
+    const value = randomBytes(16).toString('hex');
+    refreshTokens.set(value, person);
+    return value;
+  }
+
   function token(response: ServerResponse, form: URLSearchParams): void {
+    if (form.get('grant_type') === 'refresh_token') {
+      const old = form.get('refresh_token') ?? '';
+      const person = refreshTokens.get(old);
+      // Each refresh token works once.
+      refreshTokens.delete(old);
+      if (!person || form.get('client_id') !== clientId) {
+        return json(response, 400, { error: 'invalid_grant' });
+      }
+      const claims = accessClaims(person.subject, person.mfa);
+      return json(response, 200, {
+        access_token: signToken(claims),
+        token_type: 'Bearer',
+        expires_in: TOKEN_LIFETIME_S,
+        refresh_token: createRefreshToken(person),
+      });
+    }
+
     const code = form.get('code') ?? '';
     const authorization = codes.get(code);
     codes.delete(code);
@@ -228,12 +255,13 @@ export function createTestIssuer(options: IssuerOptions): TestIssuer {
     ) {
       return json(response, 400, { error: 'invalid_grant' });
     }
-    const { subject, mfa, nonce } = authorization;
+    const { subject, mfa, nonce, offline } = authorization;
     const claims = accessClaims(subject, mfa);
     json(response, 200, {
       access_token: signToken(claims),
       token_type: 'Bearer',
       expires_in: TOKEN_LIFETIME_S,
+      ...(offline && { refresh_token: createRefreshToken({ subject, mfa }) }),
       id_token: signToken(
         { ...claims, aud: clientId, ...(nonce !== null && { nonce }) },
         { header: { typ: 'JWT' } },

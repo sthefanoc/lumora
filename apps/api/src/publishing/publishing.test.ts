@@ -542,6 +542,14 @@ describe('publications', () => {
       `/publications?noticeId=${notice.id}`,
     );
     expect(items.map(({ id }) => id)).toEqual([next.id, old.id]);
+    const current = await editor.expect<{ items: Publication[] }>(
+      'GET',
+      `/publications?noticeId=${notice.id}&current=true`,
+    );
+    expect(current.items.map(({ id }) => id)).toEqual([next.id]);
+    expect(
+      await editor.request('GET', '/publications?current=false'),
+    ).toMatchObject({ status: 422 });
     expect(await editor.tryWithdraw(old.id)).toMatchObject(
       failure(409, 'publication_ended'),
     );

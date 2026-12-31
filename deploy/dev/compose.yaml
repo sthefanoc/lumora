@@ -21,7 +21,13 @@ services:
 
   storage:
     image: chrislusf/seaweedfs:4.59@sha256:99e4fa17c0e5e449e75faa67957a6216b4c342f9c5ab868474c25d5f028c3aef
-    command: ['server', '-dir=/data', '-s3', '-s3.config=/etc/lumora/s3.json']
+    command:
+      - server
+      - -dir=/data
+      - -s3
+      - -s3.config=/etc/lumora/s3.json
+      # Browsers may use signed URLs only from the console and its browser tests.
+      - -s3.allowedOrigins=http://localhost:5173,http://localhost:5174
     ports: ['127.0.0.1:59000:8333']
     volumes:
       - storage:/data

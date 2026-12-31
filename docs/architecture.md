@@ -49,7 +49,7 @@ Requests by people name their organization in the X-Organization-Id header. List
 | POST /organizations/{id}/administrator-invitation | Operator only, while nobody has joined → replaces the expired first invitation |
 | GET /operator/devices | Operator only. Device health by organization and screen ID, without tenant content |
 | GET, POST /memberships | Name, role and venues → 201 membership and single-use invitation link |
-| PATCH, DELETE /memberships/{id} | Role or venues, or removal → effective on the next request |
+| PATCH, DELETE /memberships/{id} | Name, role or venues, or removal → effective on the next request |
 | POST /invitations/accept | Invitation token → membership of the signed-in user |
 | GET, POST /access-grants | Operator and expiry up to 24 hours → 201 read-only grant |
 | DELETE /access-grants/{id} | Ends the grant |

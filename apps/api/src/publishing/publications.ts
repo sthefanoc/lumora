@@ -51,6 +51,8 @@ const listSchema = z.strictObject({
   venueId: uuid.optional(),
   noticeId: uuid.optional(),
   campaignId: uuid.optional(),
+  /** Leaves out what was withdrawn, replaced or is over. */
+  current: z.literal('true').optional(),
 });
 
 /** Codes instead of text, so the audit history holds no authored content. */
@@ -128,6 +130,7 @@ export class PublicationsController {
           ...(query.campaignId !== undefined && {
             campaignId: query.campaignId,
           }),
+          ...(query.current && { endedAt: null, endsAt: { gt: new Date() } }),
           ...(position && {
             OR: [
               { publishedAt: { lt: position.createdAt } },

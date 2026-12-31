@@ -439,6 +439,24 @@ describe('memberships', () => {
     ]);
   });
 
+  it('can be renamed without another change', async () => {
+    const route = `/memberships/${a.editorMembershipId}`;
+    const rename = (name: string) =>
+      a.administrator.request('PATCH', route, { body: { name } });
+    expect(await rename('Corrected Name')).toMatchObject({
+      status: 200,
+      body: { name: 'Corrected Name', role: 'editor', venueIds: [a.venues[0]] },
+    });
+    expect(await rename(' ')).toMatchObject(invalid('name', 'too_short'));
+    expect(await rename('Second Person')).toMatchObject({ status: 200 });
+    expect(
+      await b.administrator.request('PATCH', route, { body: { name: 'x' } }),
+    ).toMatchObject(notFound);
+    expect(
+      await a.editor.request('PATCH', route, { body: { name: 'x' } }),
+    ).toMatchObject(forbidden);
+  });
+
   it('take effect on the next request after removal', async () => {
     const { id, invitationLink } = await a.administrator.expect(
       'POST',

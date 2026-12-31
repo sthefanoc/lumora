@@ -20,6 +20,7 @@ import { ApiError, invalidField } from '../errors.ts';
 import {
   afterCursor,
   atLeastOneField,
+  changedFields,
   idPipe,
   line,
   oldestFirst,
@@ -41,7 +42,11 @@ const createSchema = z.strictObject({
 });
 
 const updateSchema = z
-  .strictObject({ role: role.optional(), venueIds: uniqueIds.optional() })
+  .strictObject({
+    name: line(100).optional(),
+    role: role.optional(),
+    venueIds: uniqueIds.optional(),
+  })
   .refine(atLeastOneField);
 
 const fields = {
@@ -147,6 +152,7 @@ export class MembershipsController {
       const { transaction, organizationId } = scope;
       const before = await find(scope, id);
       const newRole = input.role ?? (before.role as z.infer<typeof role>);
+      const newName = input.name ?? before.name;
       const venueIds =
         input.venueIds ??
         (newRole === 'administrator' ? [] : assignedVenueIds(before));
@@ -160,17 +166,17 @@ export class MembershipsController {
         action: 'membership.updated',
         targetType: 'membership',
         targetId: id,
-        details: { role: newRole, venueIds },
+        details: { role: newRole, venueIds, fields: changedFields(input) },
       });
       // Last, because the caller may give up their own rights with it.
       await keepAdministrator(
         transaction.membership.updateMany({
           where: { organizationId, id },
-          data: { role: newRole },
+          data: { name: newName, role: newRole },
         }),
       );
       return {
-        ...present({ ...before, role: newRole }),
+        ...present({ ...before, name: newName, role: newRole }),
         venueIds,
       };
     });

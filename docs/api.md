@@ -103,7 +103,7 @@ If a right ends during a request, the database refuses the write and the answer 
    ```
 
    It needs the `ETag` of the notice or campaign in `If-Match` and an `Idempotency-Key` of up to 255 visible ASCII characters. `group` is optional. With it, `screenIds` must contain every member. All screens must be in one venue, for a notice in its own.
-4. GET `/v1/publications/{id}` shows the content, the frozen list and one entry in `targets` for each screen. The list of publications has no targets and filters by `venueId`, `noticeId` and `campaignId`, newest first.
+4. GET `/v1/publications/{id}` shows the content, the frozen list and one entry in `targets` for each screen. The list of publications has no targets and filters by `venueId`, `noticeId` and `campaignId`, newest first. `current=true` leaves out what was withdrawn, replaced or is over.
 5. POST `/v1/publications/{id}/withdraw` with a `reason` of `incorrect`, `outdated`, `cancelled` or `other` ends it. It also needs an `Idempotency-Key`.
 
 Repeat a request with the same key when no answer arrives. The same request returns the same publication for 24 hours. Another request with that key answers 409 `idempotency_key_reused`. `effectiveEndsAt` is earlier than `endsAt` when the usage rights end first.
