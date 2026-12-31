@@ -160,7 +160,7 @@ function CampaignEditor({
   campaign: Campaign | null;
   onReload?: () => void;
 }) {
-  const { t, dateTime } = useLanguage();
+  const { t, dateTime, exactTime } = useLanguage();
   const { api, role, path } = useOrganization();
   const { navigate, rename } = useRouter();
   const canWrite = role === 'administrator';
@@ -331,7 +331,7 @@ function CampaignEditor({
                     asset.mimeType === 'video/mp4'
                       ? 'media.clipFrom'
                       : 'media.imageFrom',
-                    { time: dateTime(asset.createdAt) },
+                    { time: exactTime(asset.createdAt) },
                   ),
                   detail: (
                     <>

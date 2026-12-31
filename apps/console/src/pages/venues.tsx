@@ -481,7 +481,7 @@ function LogoField({
   value: string | null;
   onChange: (digest: string | null) => void;
 }) {
-  const { t, dateTime } = useLanguage();
+  const { t, exactTime } = useLanguage();
   const { api, path } = useOrganization();
   const [assets, setAssets] = useState<Asset[]>([]);
   useEffect(() => {
@@ -499,7 +499,7 @@ function LogoField({
     { value: 'none', label: t('venue.logoNone') },
     ...[...images].map(([digest, asset]) => ({
       value: digest,
-      label: t('media.imageFrom', { time: dateTime(asset.createdAt) }),
+      label: t('media.imageFrom', { time: exactTime(asset.createdAt) }),
       detail: asset.publishable ? (
         <MediaImage asset={asset} small />
       ) : (

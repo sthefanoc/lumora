@@ -15,6 +15,15 @@ export function contactOf(lastContactAt: string | null, now: number): Contact {
     : 'lost';
 }
 
+/** Only the time, beside a label that says what it is. */
+export function useContactTime() {
+  const { t, dateTime } = useLanguage();
+  return (lastContactAt: string | null, timeZone?: string) =>
+    lastContactAt === null
+      ? t('contact.none')
+      : dateTime(lastContactAt, timeZone);
+}
+
 /** A sentence about the last contact, for example in a list of screens. */
 export function useContactText() {
   const { t, dateTime } = useLanguage();

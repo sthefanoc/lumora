@@ -403,6 +403,7 @@
   }
 
   .field > label,
+  .field > .label,
   .field > legend,
   .repeated-time > legend {
     display: block;
@@ -606,6 +607,33 @@
     accent-color: var(--accent);
   }
 
+  /* The real input is invisible, because its text ignores the page language. */
+  .file {
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1rem;
+    align-items: center;
+    margin-top: 0.25rem;
+  }
+
+  .file input {
+    width: 1px;
+    height: 1px;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+  }
+
+  .file input:focus-visible + .button {
+    outline: 3px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  .file input[aria-invalid='true'] + .button {
+    border: 2px solid var(--bad);
+  }
+
   /* Preview */
 
   .preview > h2 {
@@ -615,7 +643,7 @@
   .preview-frame {
     aspect-ratio: 1080 / 1920;
     overflow: hidden;
-    border: 1px solid var(--line);
+    background: #14202b;
   }
 
   @media (max-width: 56rem) {

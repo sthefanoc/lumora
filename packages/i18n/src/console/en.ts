@@ -277,7 +277,7 @@ export default {
   'binding.expired': 'Not confirmed in time',
   'binding.pending': 'Waiting for confirmation',
   'revoke.action': 'Unpair device',
-  'revoke.actionNamed': 'Unpair the device of screen {name}',
+  'revoke.actionNamed': 'Unpair device of screen {name}',
   'revoke.title': 'Unpair this device?',
   'revoke.confirm': 'Unpair',
   'revoke.explanation':
@@ -411,6 +411,8 @@ export default {
     'Other campaigns run on the same screen. What shows at the exact moment depends on when the sequence began.',
   'preview.explanation':
     'Uses the same template and language as the screens of this venue, with what is already published. Clips stand still and live data is not included.',
+  'media.choose': 'Choose file',
+  'media.noFile': 'No file chosen',
   'publish.title': 'Publish',
   'publish.edit': 'Go back and edit',
   'publish.venue': 'Venue',

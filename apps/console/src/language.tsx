@@ -51,7 +51,8 @@ export interface Language {
   t: Translator<ConsoleKey>;
   /** Date and time with the name of the zone's offset. */
   dateTime: (instant: string | number, timeZone?: string) => string;
-  date: (instant: string | number, timeZone?: string) => string;
+  /** With seconds, for names that must differ. */
+  exactTime: (instant: string | number, timeZone?: string) => string;
   /** Long name of an ISO weekday, 1 for Monday. */
   weekday: (day: number) => string;
   number: (value: number, options?: Intl.NumberFormatOptions) => string;
@@ -98,7 +99,7 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
         minute: '2-digit',
         timeZoneName: 'shortOffset',
       }),
-      date: format({ dateStyle: 'medium' }),
+      exactTime: format({ dateStyle: 'medium', timeStyle: 'medium' }),
       weekday: (day) =>
         // 1 January 2024 was a Monday.
         format({ weekday: 'long' })(Date.UTC(2024, 0, day, 12), 'UTC'),

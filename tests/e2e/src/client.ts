@@ -119,6 +119,10 @@ export async function createTenant(name: string): Promise<Tenant> {
   }>('POST', '/memberships', { name: 'Edu Editor', role: 'editor' });
   const editor = (await signIn(`${name}-editor`, false)).in(id);
   await accept(editor, invitationLink);
+  // The API saw no browser, so it has chosen Portuguese for them.
+  for (const person of [operator, administrator, editor]) {
+    await person.fetch('PATCH', '/me', { consoleLanguage: 'en' });
+  }
   return { id, administrator, editor };
 }
 

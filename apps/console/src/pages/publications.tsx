@@ -10,7 +10,7 @@ import type {
   Venue,
 } from '../api/types.ts';
 import { withQuery } from '../api/client.ts';
-import { contactOf, titleOf, useContactText } from '../data.ts';
+import { contactOf, titleOf, useContactTime } from '../data.ts';
 import { useLanguage } from '../language.tsx';
 import { useOrganization } from '../organization.tsx';
 import { Link } from '../router.tsx';
@@ -308,7 +308,6 @@ function PublicationView({
               screens.find(({ id }) => id === target.screenId)?.placement ?? ''
             }
             zone={zone}
-            now={now}
           />
         ))}
       </ul>
@@ -346,16 +345,14 @@ function TargetCard({
   target,
   name,
   zone,
-  now,
 }: {
   target: Target;
   name: string;
   zone: string;
-  now: number;
 }) {
   const { t, dateTime } = useLanguage();
   const { path } = useOrganization();
-  const contactText = useContactText();
+  const contactTime = useContactTime();
   const { status, removalStatus, error, leaseEndsAt } = target;
   const known = error === null ? undefined : targetErrorKeys[error];
   const mayStillShow =
@@ -387,7 +384,7 @@ function TargetCard({
       )}
       <Facts
         items={[
-          [t('contact.label'), contactText(target.lastContactAt, now, zone)],
+          [t('contact.label'), contactTime(target.lastContactAt, zone)],
           [
             t('delivery.activatedAt'),
             target.activatedAt === null

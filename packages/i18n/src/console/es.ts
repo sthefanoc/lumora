@@ -282,7 +282,7 @@ export default {
   'binding.expired': 'No confirmado a tiempo',
   'binding.pending': 'Espera confirmación',
   'revoke.action': 'Desvincular dispositivo',
-  'revoke.actionNamed': 'Desvincular el dispositivo de la pantalla {name}',
+  'revoke.actionNamed': 'Desvincular dispositivo de la pantalla {name}',
   'revoke.title': '¿Desvincular este dispositivo?',
   'revoke.confirm': 'Desvincular',
   'revoke.explanation':
@@ -415,6 +415,8 @@ export default {
     'Otras campañas pasan en la misma pantalla. El orden en el momento exacto depende de cuándo empezó la secuencia.',
   'preview.explanation':
     'Usa la misma plantilla y el mismo idioma que las pantallas de este local, con lo que ya está publicado. Los clips aparecen detenidos y no se incluyen datos en directo.',
+  'media.choose': 'Elegir archivo',
+  'media.noFile': 'Ningún archivo elegido',
   'publish.title': 'Publicar',
   'publish.edit': 'Volver y editar',
   'publish.venue': 'Local',

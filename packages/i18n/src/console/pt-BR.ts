@@ -283,7 +283,7 @@ export default {
   'binding.expired': 'Não confirmado a tempo',
   'binding.pending': 'Aguarda confirmação',
   'revoke.action': 'Desvincular dispositivo',
-  'revoke.actionNamed': 'Desvincular o dispositivo da tela {name}',
+  'revoke.actionNamed': 'Desvincular dispositivo da tela {name}',
   'revoke.title': 'Desvincular este dispositivo?',
   'revoke.confirm': 'Desvincular',
   'revoke.explanation':
@@ -417,6 +417,8 @@ export default {
     'Outras campanhas passam na mesma tela. A ordem no momento exato depende de quando a sequência começou.',
   'preview.explanation':
     'Usa o mesmo modelo e o mesmo idioma das telas deste local, com o que já está publicado. Vídeos aparecem parados e dados ao vivo não são incluídos.',
+  'media.choose': 'Escolher arquivo',
+  'media.noFile': 'Nenhum arquivo escolhido',
   'publish.title': 'Publicar',
   'publish.edit': 'Voltar e editar',
   'publish.venue': 'Local',

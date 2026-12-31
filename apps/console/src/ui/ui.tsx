@@ -81,7 +81,7 @@ export function Badge({
   tone: 'good' | 'waiting' | 'bad' | 'neutral';
   children: string;
 }) {
-  const shape = { good: '●', waiting: '◐', bad: '▲', neutral: '○' }[tone];
+  const shape = { good: '●', waiting: '◆', bad: '▲', neutral: '○' }[tone];
   return (
     <span className={`badge ${tone}`}>
       <span aria-hidden="true">{shape} </span>

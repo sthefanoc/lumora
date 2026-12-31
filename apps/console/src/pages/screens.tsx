@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { Api } from '../api/client.ts';
 import type { Binding, Group, Pairing, Screen, Venue } from '../api/types.ts';
-import { contactOf, useContactText } from '../data.ts';
+import { contactOf, useContactText, useContactTime } from '../data.ts';
 import { useLanguage } from '../language.tsx';
 import { useOrganization } from '../organization.tsx';
 import { Link } from '../router.tsx';
@@ -361,6 +361,7 @@ function ScreenView({
   const { api, role } = useOrganization();
   const zone = venue.timeZone;
   const contactText = useContactText();
+  const contactTime = useContactTime();
   const now = useNow(1_000);
   const canWrite = role === 'administrator';
   const pairing = useAction();
@@ -411,10 +412,7 @@ function ScreenView({
                 t('pairing.confirmedAt'),
                 current.confirmedAt && dateTime(current.confirmedAt, zone),
               ],
-              [
-                t('contact.label'),
-                contactText(current.lastContactAt, now, zone),
-              ],
+              [t('contact.label'), contactTime(current.lastContactAt, zone)],
             ]}
           />
           {canWrite && (

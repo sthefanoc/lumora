@@ -66,6 +66,8 @@ function UploadForm({ onDone }: { onDone: () => Promise<void> }) {
   const [end, setEnd] = useState(emptyTime);
   const [progress, setProgress] = useState<number | null>(null);
   const [done, setDone] = useState(false);
+  /** Starts with an empty field again. */
+  const [uploads, setUploads] = useState(0);
   const zone = ownZone();
 
   const submit = () =>
@@ -95,7 +97,7 @@ function UploadForm({ onDone }: { onDone: () => Promise<void> }) {
           setProgress,
         );
         setDone(true);
-        if (input.current) input.current.value = '';
+        setUploads((count) => count + 1);
         setRights(undefined);
         setEnd(emptyTime);
       } finally {
@@ -117,6 +119,7 @@ function UploadForm({ onDone }: { onDone: () => Promise<void> }) {
       <h2 id="upload-title">{t('media.upload')}</h2>
       <Form error={error} labels={labels} onSubmit={submit}>
         <FileField
+          key={uploads}
           ref={input}
           label={labels.file}
           hint={t('media.fileHint')}
@@ -179,23 +182,37 @@ function FileField({
   onChange: () => void;
 }) {
   const { t } = useLanguage();
+  const [name, setName] = useState('');
   const problems =
     error instanceof FormError
       ? error.fieldErrors.filter(({ path }) => path === 'file')
       : [];
   return (
     <div className="field">
-      <label htmlFor="media-file">{label}</label>
-      <input
-        ref={ref}
-        id="media-file"
-        type="file"
-        accept={UPLOAD_TYPES.join()}
-        required
-        aria-invalid={problems.length > 0}
-        aria-describedby="media-file-hint media-file-error"
-        onChange={onChange}
-      />
+      <span className="label" id="media-file-label">
+        {label}
+      </span>
+      <div className="file">
+        <input
+          ref={ref}
+          id="media-file"
+          className="visually-hidden"
+          type="file"
+          accept={UPLOAD_TYPES.join()}
+          required
+          aria-labelledby="media-file-label media-file-button media-file-name"
+          aria-invalid={problems.length > 0}
+          aria-describedby="media-file-hint media-file-error"
+          onChange={({ target }) => {
+            setName(target.files?.[0]?.name ?? '');
+            onChange();
+          }}
+        />
+        <label className="button" id="media-file-button" htmlFor="media-file">
+          {t('media.choose')}
+        </label>
+        <span id="media-file-name">{name || t('media.noFile')}</span>
+      </div>
       <p className="hint" id="media-file-hint">
         {hint}
       </p>
@@ -214,7 +231,7 @@ const TONES = {
 } as const;
 
 function MediaCard({ asset }: { asset: Asset }) {
-  const { t, dateTime } = useLanguage();
+  const { t, exactTime } = useLanguage();
   const { state, failureCode } = asset;
   return (
     <li className="card">
@@ -224,7 +241,7 @@ function MediaCard({ asset }: { asset: Asset }) {
             ? 'media.clipFrom'
             : 'media.imageFrom',
           {
-            time: dateTime(asset.createdAt),
+            time: exactTime(asset.createdAt),
           },
         )}
       </h3>
@@ -284,7 +301,7 @@ export function MediaImage({
   asset: Asset;
   small?: boolean;
 }) {
-  const { t, dateTime } = useLanguage();
+  const { t, exactTime } = useLanguage();
   const { api } = useOrganization();
   const [url, setUrl] = useState<string>();
   const box = useRef<HTMLDivElement>(null);
@@ -308,7 +325,7 @@ export function MediaImage({
 
   const isClip = asset.mimeType === 'video/mp4';
   const name = t(isClip ? 'media.clipFrom' : 'media.imageFrom', {
-    time: dateTime(asset.createdAt),
+    time: exactTime(asset.createdAt),
   });
   return (
     <div ref={box} className={small ? 'thumbnail small' : 'thumbnail'}>

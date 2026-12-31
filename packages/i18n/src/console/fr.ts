@@ -423,6 +423,8 @@ export default {
     'D’autres campagnes passent sur le même écran. L’ordre au moment exact dépend du début de la séquence.',
   'preview.explanation':
     'Utilise le même modèle et la même langue que les écrans de ce site, avec ce qui est déjà publié. Les clips sont figés et les données en direct ne sont pas incluses.',
+  'media.choose': 'Choisir un fichier',
+  'media.noFile': 'Aucun fichier choisi',
   'publish.title': 'Publier',
   'publish.edit': 'Revenir et modifier',
   'publish.venue': 'Site',
