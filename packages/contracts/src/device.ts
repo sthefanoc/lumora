@@ -124,6 +124,11 @@ export const tokenAnswerSchema = z.object({
 
 export const downloadAnswerSchema = z.object({ url: z.url() });
 
+export const heartbeatAnswerSchema = z.object({
+  id: z.uuid(),
+  serverTime: time,
+});
+
 export const eventBatchAnswerSchema = z.object({
   acknowledged: z.array(z.string()).max(MAX_BATCH),
   errors: z

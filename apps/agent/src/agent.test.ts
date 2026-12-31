@@ -61,7 +61,7 @@ function fixtureEnvironment(): Environment {
   const elapsed = () => performance.now() - origin;
   clock.wallMs = () => START + elapsed();
   clock.monotonicMs = elapsed;
-  return { clock, disk: simulatedDisk() };
+  return { clock, disk: simulatedDisk(), watchNetwork: () => () => {} };
 }
 
 /** Starts the agent on a free port. */

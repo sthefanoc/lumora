@@ -33,6 +33,7 @@ import {
   writeIdentity,
   type Identity,
 } from './sync/identity.ts';
+import { watchNetwork } from './sync/network.ts';
 import { Sync } from './sync/sync.ts';
 
 const RETRY_MS = 1_000;
@@ -43,11 +44,14 @@ const DATABASE_TIMEOUT_MS = 100;
 export interface Environment {
   clock: ClockSource;
   disk: Disk;
+  /** Calls back when a network returns. The result ends that. */
+  watchNetwork: (onReturn: () => void) => () => void;
 }
 
 export const systemEnvironment = (): Environment => ({
   clock: systemClockSource(),
   disk: systemDisk,
+  watchNetwork,
 });
 
 export function openContent(
@@ -304,6 +308,7 @@ export async function startAgent(
       dataDirectory,
       clock: environment.clock,
       disk: environment.disk,
+      watchNetwork: environment.watchNetwork,
       onAccepted() {
         if (isAccepted || !isCurrent(identity)) return;
         try {

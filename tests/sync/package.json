@@ -1,0 +1,16 @@
+{
+  "name": "@lumora/sync-tests",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@lumora/agent": "workspace:*",
+    "@lumora/api": "workspace:*",
+    "@lumora/contracts": "workspace:*",
+    "@lumora/schedule": "workspace:*",
+    "@lumora/storage": "workspace:*"
+  }
+}

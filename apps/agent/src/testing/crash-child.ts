@@ -100,6 +100,7 @@ await importManifest(
   readConfig(config),
   {
     disk,
+    watchNetwork: () => () => {},
     clock: {
       bootId: 'boot',
       wallMs: () => wallMs,

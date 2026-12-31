@@ -39,6 +39,7 @@ const disk: Disk = {
 const environment = (): Environment => ({
   clock: simulatedClock(join(root, 'clock.json')),
   disk,
+  watchNetwork: () => () => {},
 });
 
 switch (positionals[0]) {

@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
-import { z } from 'zod';
 import {
   downloadAnswerSchema,
   eventBatchAnswerSchema,
+  heartbeatAnswerSchema,
   MANIFEST_MAX_BYTES,
   MAX_BATCH,
   type Asset,
@@ -34,9 +34,7 @@ import {
 import { Downloads } from './downloads.ts';
 import type { Identity } from './identity.ts';
 import { Loop } from './loop.ts';
-import { watchNetwork } from './network.ts';
 
-const receipt = z.object({ id: z.uuid(), serverTime: z.iso.datetime() });
 const POLL_MS = 30_000;
 const POLL_JITTER_MS = 5_000;
 const HEARTBEAT_MS = 60_000;
@@ -60,12 +58,12 @@ export interface SyncOptions {
   dataDirectory: string;
   clock: ClockSource;
   disk: Disk;
+  watchNetwork: (onReturn: () => void) => () => void;
   /** The service accepted the identity. */
   onAccepted: () => void;
   onRevoked: () => void;
   log: Log;
   fetch?: Fetch;
-  watch?: typeof watchNetwork;
 }
 
 /**
@@ -104,7 +102,7 @@ export class Sync {
       this.#run('download', (signal) => this.#download(playback, signal));
       this.#run('events', (signal) => this.#sendEvents(playback, signal));
     }
-    this.#stopWatching = (options.watch ?? watchNetwork)(() => {
+    this.#stopWatching = options.watchNetwork(() => {
       options.log('network-returned');
       this.#client.reset();
       for (const loop of this.#loops.values()) loop.restart();
@@ -316,7 +314,8 @@ export class Sync {
       body,
       signal,
     });
-    answer.json(receipt);
+    // Only a receipt proves that the gaps are stored.
+    answer.json(heartbeatAnswerSchema);
     playback?.journal.acknowledgeGaps(gaps);
     return HEARTBEAT_MS;
   }

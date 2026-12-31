@@ -141,7 +141,7 @@ async function connect(
       throw new Error('unexpected revocation');
     },
     fetch,
-    watch(onReturn) {
+    watchNetwork(onReturn) {
       reconnect = onReturn;
       return () => {};
     },
