@@ -80,10 +80,11 @@ export function Preview({
   }, [context, draft, base, steps]);
 
   const warnings: ConsoleKey[] = [];
-  if (result && draft) {
+  if (result?.state.mode === 'slate') {
+    warnings.push('preview.closed');
+  } else if (result && draft) {
     const { state, instant, manifest, showsDraft } = result;
-    if (state.mode === 'slate') warnings.push('preview.closed');
-    else if (instant < Date.parse(draft.startsAt)) {
+    if (instant < Date.parse(draft.startsAt)) {
       warnings.push('preview.notStarted');
     } else if (instant >= Date.parse(draft.endsAt)) {
       warnings.push('preview.ended');

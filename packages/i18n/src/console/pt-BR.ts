@@ -206,7 +206,7 @@ export default {
     'É independente do idioma deste console. Seus avisos não são traduzidos.',
   'venue.hours': 'Horário de funcionamento',
   'venue.hoursHint':
-    'Fora deste horário as telas mostram apenas avisos prioritários.',
+    'Fora deste horário as telas mostram apenas uma mensagem neutra, mesmo quando há avisos prioritários.',
   'venue.hoursAlways': 'Sempre aberto',
   'venue.hoursCustom': 'Horários por dia da semana',
   'venue.interval': 'Período {count}',
@@ -355,7 +355,7 @@ export default {
   'notice.priorityNormalHint':
     'Alterna com os outros avisos, ao lado das campanhas.',
   'notice.priorityHint':
-    'Ocupa a tela inteira e interrompe todo o resto, também fora do horário de funcionamento.',
+    'Ocupa a tela inteira e interrompe todo o resto durante o horário de funcionamento.',
   'notice.endHint': 'O aviso sai das telas neste horário.',
   'notice.save': 'Salvar rascunho',
   'notice.saved':
@@ -408,7 +408,7 @@ export default {
   'preview.next': 'Avançar 10 segundos',
   'preview.noTime': 'Escolha um horário para ver a prévia.',
   'preview.closed':
-    'O local está fechado neste horário. Só avisos prioritários aparecem.',
+    'O local está fechado neste horário. As telas mostram só uma mensagem neutra.',
   'preview.notStarted': 'O conteúdo ainda não começou neste horário.',
   'preview.ended': 'O conteúdo já terminou neste horário.',
   'preview.covered': 'Outro aviso prioritário ocupa a tela agora.',
@@ -434,7 +434,7 @@ export default {
   'publish.priority':
     'Este aviso é prioritário. Ele interrompe todo o resto nestas telas.',
   'publish.closed':
-    'O local está fechado no início. Conteúdo que não é prioritário só aparece quando ele abrir.',
+    'O local está fechado no início. O conteúdo só aparece quando ele abrir.',
   'publish.offline': {
     one: '{count} tela está desconectada e só mudará quando voltar a ter contato: {screens}.',
     many: '{count} de telas estão desconectadas e só mudarão quando voltarem a ter contato: {screens}.',

@@ -203,7 +203,7 @@ export default {
     'It is independent of the language of this console. Your notices are not translated.',
   'venue.hours': 'Operating hours',
   'venue.hoursHint':
-    'Outside these hours the screens show only priority notices.',
+    'Outside these hours the screens show only a neutral message, even when there are priority notices.',
   'venue.hoursAlways': 'Always open',
   'venue.hoursCustom': 'Hours by weekday',
   'venue.interval': 'Period {count}',
@@ -348,7 +348,7 @@ export default {
   'notice.priorityNormalHint':
     'Takes turns with other notices, next to campaigns.',
   'notice.priorityHint':
-    'Fills the whole screen and interrupts everything else, also outside operating hours.',
+    'Fills the whole screen and interrupts everything else during operating hours.',
   'notice.endHint': 'The notice leaves the screens at this time.',
   'notice.save': 'Save draft',
   'notice.saved':
@@ -401,7 +401,7 @@ export default {
   'preview.next': 'Go 10 seconds forward',
   'preview.noTime': 'Choose a time to see the preview.',
   'preview.closed':
-    'The venue is closed at this time. Only priority notices appear.',
+    'The venue is closed at this time. Screens show only a neutral message.',
   'preview.notStarted': 'The content has not started at this time.',
   'preview.ended': 'The content has already ended at this time.',
   'preview.covered': 'Another priority notice fills the screen now.',
@@ -428,7 +428,7 @@ export default {
   'publish.priority':
     'This is a priority notice. It interrupts everything else on these screens.',
   'publish.closed':
-    'The venue is closed at the start. Content without priority appears only once it opens.',
+    'The venue is closed at the start. The content appears only once it opens.',
   'publish.offline': {
     one: '{count} screen is disconnected and changes only once it is back in contact: {screens}.',
     other:

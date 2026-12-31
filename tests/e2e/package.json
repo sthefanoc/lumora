@@ -1,0 +1,23 @@
+{
+  "name": "@lumora/e2e",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "pnpm --filter @lumora/api --filter @lumora/worker --filter @lumora/console build",
+    "test:browser": "pnpm run build && playwright test",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@lumora/contracts": "workspace:*",
+    "@lumora/db": "workspace:*",
+    "@lumora/i18n": "workspace:*",
+    "@lumora/renderer": "workspace:*",
+    "@lumora/schedule": "workspace:*",
+    "@lumora/signing": "workspace:*"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@playwright/test": "1.63.0"
+  }
+}

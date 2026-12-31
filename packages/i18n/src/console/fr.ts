@@ -208,7 +208,7 @@ export default {
     'Elle est indépendante de la langue de cette console. Vos avis ne sont pas traduits.',
   'venue.hours': 'Heures d’ouverture',
   'venue.hoursHint':
-    'En dehors de ces heures, les écrans n’affichent que les avis prioritaires.',
+    'En dehors de ces heures, les écrans n’affichent qu’un message neutre, même s’il y a des avis prioritaires.',
   'venue.hoursAlways': 'Toujours ouvert',
   'venue.hoursCustom': 'Heures par jour de la semaine',
   'venue.interval': 'Période {count}',
@@ -359,7 +359,7 @@ export default {
   'notice.priorityNormalHint':
     'Alterne avec les autres avis, à côté des campagnes.',
   'notice.priorityHint':
-    'Occupe tout l’écran et interrompt tout le reste, même en dehors des heures d’ouverture.',
+    'Occupe tout l’écran et interrompt tout le reste pendant les heures d’ouverture.',
   'notice.endHint': 'L’avis quitte les écrans à cette heure.',
   'notice.save': 'Enregistrer le brouillon',
   'notice.saved':
@@ -413,7 +413,7 @@ export default {
   'preview.next': 'Avancer de 10 secondes',
   'preview.noTime': 'Choisissez une heure pour voir l’aperçu.',
   'preview.closed':
-    'Le site est fermé à cette heure. Seuls les avis prioritaires apparaissent.',
+    'Le site est fermé à cette heure. Les écrans n’affichent qu’un message neutre.',
   'preview.notStarted': 'Le contenu n’a pas encore commencé à cette heure.',
   'preview.ended': 'Le contenu est déjà terminé à cette heure.',
   'preview.covered': 'Un autre avis prioritaire occupe l’écran en ce moment.',
@@ -440,7 +440,7 @@ export default {
   'publish.priority':
     'Cet avis est prioritaire. Il interrompt tout le reste sur ces écrans.',
   'publish.closed':
-    'Le site est fermé au début. Le contenu non prioritaire n’apparaît qu’à l’ouverture.',
+    'Le site est fermé au début. Le contenu n’apparaît qu’à l’ouverture.',
   'publish.offline': {
     one: '{count} écran est déconnecté et ne changera qu’au retour du contact\u00A0: {screens}.',
     many: '{count} d’écrans sont déconnectés et ne changeront qu’au retour du contact\u00A0: {screens}.',

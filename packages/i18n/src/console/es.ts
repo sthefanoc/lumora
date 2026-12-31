@@ -205,7 +205,7 @@ export default {
     'Es independiente del idioma de esta consola. Sus avisos no se traducen.',
   'venue.hours': 'Horario de funcionamiento',
   'venue.hoursHint':
-    'Fuera de este horario las pantallas muestran solo avisos prioritarios.',
+    'Fuera de este horario las pantallas muestran solo un mensaje neutro, aunque haya avisos prioritarios.',
   'venue.hoursAlways': 'Siempre abierto',
   'venue.hoursCustom': 'Horario por día de la semana',
   'venue.interval': 'Período {count}',
@@ -353,7 +353,7 @@ export default {
   'notice.priorityNormalHint':
     'Se alterna con los demás avisos, junto a las campañas.',
   'notice.priorityHint':
-    'Ocupa toda la pantalla e interrumpe todo lo demás, también fuera del horario de funcionamiento.',
+    'Ocupa toda la pantalla e interrumpe todo lo demás durante el horario de funcionamiento.',
   'notice.endHint': 'El aviso desaparece de las pantallas a esta hora.',
   'notice.save': 'Guardar borrador',
   'notice.saved':
@@ -406,7 +406,7 @@ export default {
   'preview.next': 'Avanzar 10 segundos',
   'preview.noTime': 'Elija una hora para ver la vista previa.',
   'preview.closed':
-    'El local está cerrado a esta hora. Solo aparecen los avisos prioritarios.',
+    'El local está cerrado a esta hora. Las pantallas muestran solo un mensaje neutro.',
   'preview.notStarted': 'El contenido aún no ha comenzado a esta hora.',
   'preview.ended': 'El contenido ya ha terminado a esta hora.',
   'preview.covered': 'Otro aviso prioritario ocupa la pantalla ahora.',
@@ -432,7 +432,7 @@ export default {
   'publish.priority':
     'Este aviso es prioritario. Interrumpe todo lo demás en estas pantallas.',
   'publish.closed':
-    'El local está cerrado al inicio. El contenido no prioritario solo aparece cuando abra.',
+    'El local está cerrado al inicio. El contenido solo aparece cuando abra.',
   'publish.offline': {
     one: '{count} pantalla está desconectada y solo cambiará cuando recupere el contacto: {screens}.',
     many: '{count} de pantallas están desconectadas y solo cambiarán cuando recuperen el contacto: {screens}.',

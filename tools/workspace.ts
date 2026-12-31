@@ -18,7 +18,9 @@ export function checkWorkspace(
 
   const withBrowserTests = new Set<string>();
   const packages = new Set(
-    files.flatMap((file) => /^(?:apps|packages|tests)\/[^/]+(?=\/)/.exec(file) ?? []),
+    files.flatMap(
+      (file) => /^(?:apps|packages|tests)\/[^/]+(?=\/)/.exec(file) ?? [],
+    ),
   );
   for (const directory of packages) {
     const manifest = `${directory}/package.json`;
