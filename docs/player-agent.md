@@ -58,13 +58,22 @@ Replace `bindingId` with `service` for a connected installation. The service URL
 Start the agent with the configuration above. A device without a pairing serves only the neutral slate. In a private terminal as the agent user, run `pnpm --filter @lumora/agent agent pair --config /etc/lumora/agent.json --code "$CODE"` using a fresh 10-minute code. The local machine must be trusted because command arguments are visible to other processes. Compare all eight fingerprint groups on the device and in the [binding list](device-api.md#pairing) before the administrator confirms it. The command `identity --config /etc/lumora/agent.json` reprints the fingerprint without revealing the key. Never clone the data directory into an image.
 
 - `claimed` means the agent is waiting for confirmation. After one hour claim another code. The first successful token exchange records `current`. Tokens stay in memory.
-- Polling uses an ETag every 25–35 seconds. Failures back off with jitter up to five minutes. A new default route wakes the loops within one second. A service outage that leaves the route intact recovers on the next retry.
+- Polling uses an ETag every 25–35 seconds. Failures back off with jitter up to five minutes. A new default route wakes the loops within one second. A service outage that leaves the route intact recovers on the next retry, and the first task that succeeds wakes the others. A `Retry-After` of the service is always respected, up to five minutes.
 - A partial download stays under `downloads/`. Every new contact requests a fresh URL. A strong ETag allows a Range request with If-Range. The player discards an inconsistent partial response and accepts a complete replacement only after verification. No bearer token goes to storage.
 - A heartbeat every minute reports the active, staged and highest accepted generations and outstanding gaps. A player selection also requests a heartbeat. Only an activation reported by the device confirms the generation. The API can report missing evidence after a crash even when the number of lost events is unknown.
 - The agent uploads the oldest events first, up to 100 per request. It retries missing acknowledgments and counts rejected events as lost. A temporary authentication failure keeps playback intact. A signed challenge refused with `binding_revoked` switches to the slate and removes media, schedules, queued events and the identity. An interrupted wipe resumes at startup.
 - A disconnected player cannot receive a withdrawal or revocation. It may continue to display content until its local end, the end of the lease (up to 96 hours), or reconnection, whichever stops playback first. Revoke a lost device immediately and record the exposure window. For replacement, check the last contact and wait for zero queued events if possible. Unsent events on a revoked device are lost.
 
-Run `pnpm exec vitest run apps/agent/src/sync` to reproduce **T06**. A simulated API returns signed schedules to the real synchronization loops. An HTTP fault proxy limits each contact to 5 MB of a synthetic 20 MB object. The test checks the resume offsets, the cached generation during each interruption, one activation and playback after restart. It separately rejects replay, a foreign binding, an invalid signature and a changed object version. This measures software behavior only.
+- With 20% of the disk or less left, downloads pause with `insufficient-storage`. The active set stays, and the agent tries again at least every five minutes.
+- If the storage needs support, as with `history-lost`, the agent still sends heartbeats with that code and still learns about a revocation. A revocation then clears the data directory, so the device can be paired again.
+
+The log names what fails: `sync-failed` has the `task` (`poll`, `download`, `heartbeat` or `events`) and a stable `code`, and `sync-restored` follows. It never contains tokens, addresses or content.
+
+### Tests
+
+`pnpm exec vitest run tests/sync` runs **T05** and **T06** with the agent, the real API, compiler, PostgreSQL and storage. It needs `pnpm dev:up` and takes about three minutes. A fault proxy stands for the network: it cuts contacts after 3 MB of a 20 MB file, changes bytes, loses answers and answers in place of the service. The network, the clocks and the size of the disk are **simulated**, and no page draws. This is no evidence for a Raspberry Pi or a cabin.
+
+`pnpm exec vitest run apps/agent/src/sync` covers the parts without a service, such as backoff and `Retry-After`.
 
 ## Activation
 

@@ -328,10 +328,24 @@ describe('the command line', () => {
 });
 
 describe('production configuration', () => {
-  it.each([
+  it.each<[string, object]>([
     ['an unknown field', { clock: 'simulated' }],
     ['a host', { host: '0.0.0.0' }],
     ['no key', { manifestKeys: [] }],
+    ['neither a binding nor a service', { bindingId: undefined }],
+    [
+      'both a binding and a service',
+      { service: { url: 'https://api.example.com', audience: 'a' } },
+    ],
+    ...[
+      'http://api.example.com',
+      'https://api.example.com/v1',
+      'https://user:secret@api.example.com',
+      'ftp://127.0.0.1',
+    ].map((url): [string, object] => [
+      `the service ${url}`,
+      { bindingId: undefined, service: { url, audience: 'a' } },
+    ]),
     ['a private key', { manifestKeys: [{ ...fixtureKey, d: 'secret' }] }],
   ])('rejects %s', (_, changes) => {
     expect(() => readConfig(writeConfig(changes))).toThrow();
@@ -363,10 +377,18 @@ describe('production configuration', () => {
 
   it('cannot reach test code or the environment', () => {
     const directory = fileURLToPath(new URL('.', import.meta.url));
-    const sources = readdirSync(directory).filter(
-      (name) => name.endsWith('.ts') && !name.endsWith('.test.ts'),
+    const sources = readdirSync(directory, {
+      recursive: true,
+      encoding: 'utf8',
+    }).filter(
+      (name) =>
+        name.endsWith('.ts') &&
+        !name.endsWith('.test.ts') &&
+        !name.startsWith('testing/'),
     );
-    expect(sources).toContain('main.ts');
+    expect(sources).toEqual(
+      expect.arrayContaining(['main.ts', 'sync/client.ts']),
+    );
     for (const name of sources) {
       const text = readFileSync(join(directory, name), 'utf8');
       expect(text, name).not.toMatch(/testing\/|process\.env|vitest/);

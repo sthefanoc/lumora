@@ -101,7 +101,7 @@ The supervisor acts on these failures:
 
 The third failure in five minutes enters the **fallback**. The supervisor ends Chromium, shows the slate and records the alert `renderer-fallback`. After ten minutes it tries once more. Another failure within five minutes returns to the fallback at once. No rule restarts the device, so there is no reboot loop. If no agent runs for 60 seconds, the alert is `agent-unavailable`.
 
-An alert is in `/var/lib/lumora-kiosk/alert.json` and in the journal. It disappears after five minutes without a failure, also when it is from before a restart of the device. Nothing sends it yet: the heartbeat of task M2-05 and the alerts of M2-07 will.
+An alert is in `/var/lib/lumora-kiosk/alert.json` and in the journal. It disappears after five minutes without a failure, also when it is from before a restart of the device. Nothing sends it yet: the alerts of task M2-07 will.
 
 A crashed page can show an error of Chromium for up to two seconds before the slate replaces it. Chromium has no setting that prevents this.
 
@@ -109,7 +109,7 @@ A crashed page can show an error of Chromium for up to two seconds before the sl
 
 - Both services run without capabilities, cannot gain privileges, see a read-only system and can write only to their own directories.
 - The kiosk can connect to loopback addresses only. Chromium still tries to reach servers of Google, and this limit stops it. The limit is on the slice of the user and not on the unit, because the login moves the processes to a session. When the compositor ends, the whole session ends with it.
-- The agent has the same limit until task M2-05 adds network functions, which must change `IPAddressDeny` in its unit.
+- The agent may connect to any address, because those of the service and its storage can change. The only port that it can open is 8080 on the device itself. These rules of its unit have not run on a Raspberry Pi yet.
 - A Chromium policy allows only the address of the agent and blocks developer tools, downloads, extensions and pop-ups. No keyboard shortcut of the compositor exists. Someone with a keyboard still reaches a login prompt on another terminal.
 - Anyone who can remove the storage card can read and change everything on it. The enclosure protects the device, not this image.
 
