@@ -166,6 +166,7 @@ beforeAll(async () => {
       rendererDirectory: 'renderer',
       port: 1,
       bindingId: BINDING,
+      softwareVersion: 'test',
       buildTime: '2027-01-01T00:00:00Z',
       manifestKeys: [{ ...testKey, kty: 'OKP', crv: 'Ed25519' }],
     }),

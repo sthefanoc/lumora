@@ -10,5 +10,11 @@ coverage/
 .env.*
 !.env.example
 
+# Manifest key that `pnpm dev:up` creates
+deploy/dev/keys/
+
+# Generated Prisma client
+packages/db/src/generated/
+
 # Playwright output
 test-results/

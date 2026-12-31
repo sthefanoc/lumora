@@ -1,0 +1,199 @@
+/// A message for the screens of one venue. Its texts and times are in its
+/// revisions. The current one has the number `version`.
+model Notice {
+  organizationId String   @map("organization_id") @db.Uuid
+  venueId        String   @map("venue_id") @db.Uuid
+  id             String   @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  version        Int      @default(1)
+  createdAt      DateTime @default(dbgenerated("statement_timestamp()")) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @default(dbgenerated("statement_timestamp()")) @map("updated_at") @db.Timestamptz(3)
+
+  venue     Venue            @relation(fields: [organizationId, venueId], references: [organizationId, id], onDelete: Restrict, onUpdate: Restrict)
+  revisions NoticeRevision[]
+
+  @@id([organizationId, id])
+  @@unique([organizationId, venueId, id])
+  @@map("notices")
+}
+
+/// Never changed. An edit adds one.
+model NoticeRevision {
+  organizationId String   @map("organization_id") @db.Uuid
+  venueId        String   @map("venue_id") @db.Uuid
+  noticeId       String   @map("notice_id") @db.Uuid
+  id             String   @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  number         Int
+  title          String
+  body           String
+  /// `normal` or `priority`.
+  priority       String
+  /// The interval that the author plans. A publication has its own.
+  startsAt       DateTime @map("starts_at") @db.Timestamptz(3)
+  endsAt         DateTime @map("ends_at") @db.Timestamptz(3)
+  /// Like other actors, without a foreign key, so that history never blocks
+  /// the removal of a person's record.
+  authorId       String   @map("author_id") @db.Uuid
+  createdAt      DateTime @default(dbgenerated("statement_timestamp()")) @map("created_at") @db.Timestamptz(3)
+
+  notice       Notice        @relation(fields: [organizationId, venueId, noticeId], references: [organizationId, venueId, id], onDelete: Restrict, onUpdate: Restrict)
+  publications Publication[]
+
+  @@id([organizationId, id])
+  @@unique([organizationId, noticeId, number])
+  @@unique([organizationId, venueId, noticeId, id])
+  @@map("notice_revisions")
+}
+
+/// One picture or clip that an administrator approves. It can be published in
+/// several venues.
+model Campaign {
+  organizationId String   @map("organization_id") @db.Uuid
+  id             String   @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  version        Int      @default(1)
+  createdAt      DateTime @default(dbgenerated("statement_timestamp()")) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @default(dbgenerated("statement_timestamp()")) @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization       @relation(fields: [organizationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  revisions    CampaignRevision[]
+
+  @@id([organizationId, id])
+  @@map("campaigns")
+}
+
+/// Never changed. An edit adds one, which needs its own approval.
+model CampaignRevision {
+  organizationId String   @map("organization_id") @db.Uuid
+  campaignId     String   @map("campaign_id") @db.Uuid
+  id             String   @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  number         Int
+  name           String
+  assetId        String   @map("asset_id") @db.Uuid
+  /// Place in the media sequence of a screen.
+  position       Int
+  startsAt       DateTime @map("starts_at") @db.Timestamptz(3)
+  endsAt         DateTime @map("ends_at") @db.Timestamptz(3)
+  authorId       String   @map("author_id") @db.Uuid
+  createdAt      DateTime @default(dbgenerated("statement_timestamp()")) @map("created_at") @db.Timestamptz(3)
+
+  campaign     Campaign          @relation(fields: [organizationId, campaignId], references: [organizationId, id], onDelete: Restrict, onUpdate: Restrict)
+  asset        Asset             @relation(fields: [organizationId, assetId], references: [organizationId, id], onDelete: Restrict, onUpdate: Restrict)
+  decision     CampaignDecision?
+  publications Publication[]
+
+  @@id([organizationId, id])
+  @@unique([organizationId, campaignId, number])
+  @@unique([organizationId, campaignId, id])
+  @@index([organizationId, assetId])
+  @@map("campaign_revisions")
+}
+
+/// The final decision of an administrator about one exact revision.
+model CampaignDecision {
+  organizationId String   @map("organization_id") @db.Uuid
+  revisionId     String   @map("revision_id") @db.Uuid
+  /// `approved` or `rejected`.
+  decision       String
+  decidedBy      String   @map("decided_by") @db.Uuid
+  decidedAt      DateTime @default(dbgenerated("statement_timestamp()")) @map("decided_at") @db.Timestamptz(3)
+
+  revision CampaignRevision @relation(fields: [organizationId, revisionId], references: [organizationId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([organizationId, revisionId])
+  @@map("campaign_decisions")
+}
+
+/// One revision on a fixed list of screens of one venue. Only its end is ever
+/// added. The migration limits each notice to one publication without an end,
+/// and each campaign to one in each venue.
+model Publication {
+  organizationId     String    @map("organization_id") @db.Uuid
+  venueId            String    @map("venue_id") @db.Uuid
+  id                 String    @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  /// Either a notice or a campaign.
+  noticeId           String?   @map("notice_id") @db.Uuid
+  noticeRevisionId   String?   @map("notice_revision_id") @db.Uuid
+  campaignId         String?   @map("campaign_id") @db.Uuid
+  campaignRevisionId String?   @map("campaign_revision_id") @db.Uuid
+  /// A trigger creates the targets from this list.
+  screenIds          String[]  @map("screen_ids") @db.Uuid
+  /// The group that the list came from, as it was then.
+  groupId            String?   @map("group_id") @db.Uuid
+  groupVersion       Int?      @map("group_version")
+  startsAt           DateTime  @map("starts_at") @db.Timestamptz(3)
+  endsAt             DateTime  @map("ends_at") @db.Timestamptz(3)
+  publishedBy        String    @map("published_by") @db.Uuid
+  publishedAt        DateTime  @default(dbgenerated("statement_timestamp()")) @map("published_at") @db.Timestamptz(3)
+  /// When it was replaced or withdrawn.
+  endedAt            DateTime? @map("ended_at") @db.Timestamptz(3)
+  endedBy            String?   @map("ended_by") @db.Uuid
+  /// `replaced`, or the reason of a withdrawal.
+  endReason          String?   @map("end_reason")
+
+  venue            Venue               @relation(fields: [organizationId, venueId], references: [organizationId, id], onDelete: Restrict, onUpdate: Restrict)
+  noticeRevision   NoticeRevision?     @relation(fields: [organizationId, venueId, noticeId, noticeRevisionId], references: [organizationId, venueId, noticeId, id], onDelete: Restrict, onUpdate: Restrict)
+  campaignRevision CampaignRevision?   @relation(fields: [organizationId, campaignId, campaignRevisionId], references: [organizationId, campaignId, id], onDelete: Restrict, onUpdate: Restrict)
+  targets          PublicationTarget[]
+
+  @@id([organizationId, id])
+  @@unique([organizationId, venueId, id])
+  @@index([organizationId, venueId, publishedAt, id])
+  @@index([organizationId, campaignId])
+  @@map("publications")
+}
+
+/// One screen of a publication. The compiler records which generations hold the
+/// publication: from the first one until before the one that removed it.
+model PublicationTarget {
+  organizationId    String  @map("organization_id") @db.Uuid
+  venueId           String  @map("venue_id") @db.Uuid
+  publicationId     String  @map("publication_id") @db.Uuid
+  screenId          String  @map("screen_id") @db.Uuid
+  firstGeneration   BigInt? @map("first_generation")
+  removedGeneration BigInt? @map("removed_generation")
+
+  publication Publication @relation(fields: [organizationId, venueId, publicationId], references: [organizationId, venueId, id], onDelete: Restrict, onUpdate: Restrict)
+  screen      Screen      @relation(fields: [organizationId, venueId, screenId], references: [organizationId, venueId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([organizationId, publicationId, screenId])
+  @@index([organizationId, screenId])
+  @@map("publication_targets")
+}
+
+/// The files of one manifest. A device can download only these.
+model ManifestAsset {
+  organizationId String    @map("organization_id") @db.Uuid
+  venueId        String    @map("venue_id") @db.Uuid
+  screenId       String    @map("screen_id") @db.Uuid
+  bindingId      String    @map("binding_id") @db.Uuid
+  generation     BigInt
+  assetId        String    @map("asset_id") @db.Uuid
+  /// Copied from the asset, which a device cannot read.
+  digest         String
+  rightsExpireAt DateTime? @map("rights_expire_at") @db.Timestamptz(3)
+
+  manifest Manifest @relation(fields: [organizationId, screenId, generation], references: [organizationId, screenId, generation], onDelete: Cascade, onUpdate: Restrict)
+  asset    Asset    @relation(fields: [organizationId, assetId], references: [organizationId, id], onDelete: Restrict, onUpdate: Restrict)
+  binding  Binding  @relation(fields: [organizationId, venueId, screenId, bindingId], references: [organizationId, venueId, screenId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([organizationId, screenId, generation, assetId])
+  @@index([organizationId, assetId])
+  @@map("manifest_assets")
+}
+
+/// The result of a request that must not run twice, for 24 hours.
+model IdempotencyKey {
+  organizationId String   @map("organization_id") @db.Uuid
+  actorId        String   @map("actor_id") @db.Uuid
+  key            String
+  /// SHA-256 of the route, If-Match and body.
+  requestHash    Bytes    @map("request_hash")
+  /// The answer, which holds identifiers and times only.
+  response       Json
+  createdAt      DateTime @default(dbgenerated("statement_timestamp()")) @map("created_at") @db.Timestamptz(3)
+  expiresAt      DateTime @default(dbgenerated("(statement_timestamp() + '24:00:00'::interval)")) @map("expires_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([organizationId, actorId, key])
+  @@map("idempotency_keys")
+}

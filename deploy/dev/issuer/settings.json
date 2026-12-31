@@ -1,0 +1,14 @@
+{
+  "issuer": "http://localhost:59080",
+  "audience": "lumora-api-development",
+  "clientId": "lumora-console-development",
+  "redirectUris": ["http://localhost:5173/callback"],
+  "subjects": [
+    "operator",
+    "aurora-administrator",
+    "aurora-editor",
+    "horizonte-administrator",
+    "horizonte-editor",
+    "newcomer"
+  ]
+}

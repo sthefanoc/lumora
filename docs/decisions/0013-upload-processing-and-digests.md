@@ -19,4 +19,8 @@
 
 - A source above a limit is rejected, not trimmed. Audio tracks are removed.
 - Parsing and conversion run in a separate unprivileged process without network access or credentials. A parent process moves files between it and storage. Reaching a limit stops the process and marks the asset `failed` with a stable code.
+- The client reports a complete upload, because not every S3-compatible provider sends reliable notifications. The API confirms the length in storage and queues the inspection once.
+- The process is a bubblewrap sandbox with its own namespaces. The worker does not start where the sandbox does not work. A filter limits its system calls and allows one process, so the memory limit holds for the whole sandbox. It counts private memory. A deployment also limits the control group of the worker.
+- The frame rate of a source is its average.
+- An organization has a configurable limit for uploads that wait, 20 by default.
 - States are `uploading`, `processing`, `ready` and `failed`.

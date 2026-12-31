@@ -45,11 +45,17 @@ To update an input, change its version, URL and checksum together, compare the c
    { "bindingId": "ba1f68be-516c-4b9f-9de5-e6e52cc646e2", "rotation": 90 }
    ```
 
+   For a managed screen replace the fixed binding above with this device configuration, using the real service origin and audience:
+
+   ```json
+   { "service": { "url": "https://api.example.org", "audience": "lumora" }, "rotation": 90 }
+   ```
+
    `rotation` is 90 or 270, depending on the side to which the monitor is turned. It is the only choice about the screen. An invalid file changes nothing and is logged as `not-provisioned`.
 
 4. For access, add the files `ssh` (empty) and `userconf.txt` (`name:password-hash` from `openssl passwd -6`) to the boot partition, as Raspberry Pi documents. Without them nobody can log in, because the image has no default password. Choose a new password for each device. Do this in the lab only: a venue network must not reach the device.
 5. Start the device with a network that offers time. The neutral slate appears in four languages. Wait 15 minutes, so that the kernel copies the network time to the RTC. Then run `sudo lumora-health`. It must print `no faults`.
-6. Copy a schedule to the device and activate it. This first import provisions the player:
+6. For a managed screen run `sudo lumora-pair "$CODE"` on the trusted device with a fresh code from the administrator. Follow the [fingerprint and confirmation procedure](player-agent.md#connected-mode). Check `sudo lumora-pair` for the current binding and verify the first activation. For a standalone screen copy a schedule to the device and activate it. This first import provisions the player:
 
    ```sh
    sudo lumora-import /boot/firmware/lumora/schedule
@@ -61,7 +67,7 @@ To update an input, change its version, URL and checksum together, compare the c
 
 A wired network needs no setup. For Wi-Fi use `sudo nmcli device wifi connect <name> --ask`.
 
-To give a device a new binding, or after lab schedules, stop `lumora-agent`, delete the content of `/var/lib/lumora` and start again at step 3. **This also deletes playback records that were not sent, and nothing can restore them.** Until the player sends records, which is task M2-05, that means all of them. For a device from a venue, first copy the directory to controlled storage. Lab schedules have very high generations, so the player would refuse real ones.
+To give a device a new binding, or after lab schedules, stop `lumora-agent`, delete the content of `/var/lib/lumora` and start again at step 3. **This also deletes playback records that were not sent, and nothing can restore them.** Before replacing a managed screen, wait for zero queued events and revoke its old binding. Allow the connected agent to remove its data automatically. For a device from a venue, first copy the directory to controlled storage. Lab schedules have very high generations, so the player would refuse real ones.
 
 ## Log in without a network
 
@@ -95,7 +101,7 @@ The supervisor acts on these failures:
 
 The third failure in five minutes enters the **fallback**. The supervisor ends Chromium, shows the slate and records the alert `renderer-fallback`. After ten minutes it tries once more. Another failure within five minutes returns to the fallback at once. No rule restarts the device, so there is no reboot loop. If no agent runs for 60 seconds, the alert is `agent-unavailable`.
 
-An alert is in `/var/lib/lumora-kiosk/alert.json` and in the journal. It disappears after five minutes without a failure, also when it is from before a restart of the device. Nothing sends it yet: the heartbeat of task M2-05 and the alerts of M2-07 will.
+An alert is in `/var/lib/lumora-kiosk/alert.json` and in the journal. It disappears after five minutes without a failure, also when it is from before a restart of the device. Nothing sends it yet: the alerts of task M2-07 will.
 
 A crashed page can show an error of Chromium for up to two seconds before the slate replaces it. Chromium has no setting that prevents this.
 
@@ -103,7 +109,7 @@ A crashed page can show an error of Chromium for up to two seconds before the sl
 
 - Both services run without capabilities, cannot gain privileges, see a read-only system and can write only to their own directories.
 - The kiosk can connect to loopback addresses only. Chromium still tries to reach servers of Google, and this limit stops it. The limit is on the slice of the user and not on the unit, because the login moves the processes to a session. When the compositor ends, the whole session ends with it.
-- The agent has the same limit until task M2-05 adds network functions, which must change `IPAddressDeny` in its unit.
+- The agent may connect to any address, because those of the service and its storage can change. The only port that it can open is 8080 on the device itself. These rules of its unit have not run on a Raspberry Pi yet.
 - A Chromium policy allows only the address of the agent and blocks developer tools, downloads, extensions and pop-ups. No keyboard shortcut of the compositor exists. Someone with a keyboard still reaches a login prompt on another terminal.
 - Anyone who can remove the storage card can read and change everything on it. The enclosure protects the device, not this image.
 

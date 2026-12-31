@@ -70,6 +70,7 @@ export class MediaCache {
    * kept set references first, and only as much as needed.
    */
   async makeRoom(bytes: number, keep: ReadonlySet<string>): Promise<void> {
+    await this.#disk.createDirectory(this.#media);
     if (await this.#fits(bytes)) return;
     for (const name of await listDirectory(this.#media)) {
       if (keep.has(name)) continue;
@@ -100,6 +101,19 @@ export class MediaCache {
       throw error;
     }
     await this.#disk.rename(staged, this.path(asset.digest));
+    await this.#disk.syncDirectory(this.#media);
+    this.#checks.set(asset.digest, Promise.resolve(true));
+  }
+
+  /**
+   * Moves a complete and flushed file of the same filesystem into the cache.
+   * A file with other content stays where it is.
+   */
+  async adopt(asset: Asset, path: string): Promise<void> {
+    if ((await digestOf(path)) !== asset.digest) {
+      throw new Rejection('corrupt-asset', `Wrong content for ${asset.digest}`);
+    }
+    await this.#disk.rename(path, this.path(asset.digest));
     await this.#disk.syncDirectory(this.#media);
     this.#checks.set(asset.digest, Promise.resolve(true));
   }

@@ -50,9 +50,10 @@ SystemCallArchitectures=native
 SystemCallFilter=@system-service
 SystemCallFilter=~@privileged @resources
 SystemCallErrorNumber=EPERM
-# The agent has no network functions yet. Task M2-05 replaces this rule.
-IPAddressDeny=any
-IPAddressAllow=localhost
+# The agent connects to the service and its storage, whose addresses can change.
+# The only port that it may open is the one for the browser.
+SocketBindDeny=any
+SocketBindAllow=ipv4:tcp:8080
 
 [Install]
 WantedBy=multi-user.target

@@ -16,11 +16,12 @@ export type Stage = (typeof STAGES)[number];
  */
 export async function importUntil(
   config: Config,
-  { clock, disk }: Environment,
+  environment: Environment,
   directory: string,
   stage: Stage,
   reached: () => Promise<void>,
 ): Promise<void> {
+  const { disk } = environment;
   const jws = readFileSync(join(directory, 'schedule.jws'), 'utf8');
   const { assets } = JSON.parse(
     Buffer.from(jws.split('.')[1]!, 'base64url').toString(),
@@ -51,7 +52,7 @@ export async function importUntil(
   };
   await importManifest(
     config,
-    { clock, disk: watched },
+    { ...environment, disk: watched },
     jws,
     directorySource(join(directory, 'media')),
   );

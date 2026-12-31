@@ -1,4 +1,4 @@
-import type { OutcomeReport } from '@lumora/contracts';
+import { MAX_GAPS, type OutcomeReport } from '@lumora/contracts';
 import { DRIFT_BUDGET_MS, type ClockSource } from './clock.ts';
 import type { Store } from './store.ts';
 
@@ -12,8 +12,6 @@ const MAX_UNSAVED = 10_000;
  * passed before the next start, plays may be missing.
  */
 const MAX_SILENCE_MS = 90_000;
-/** Above it the two oldest become one, so no range is ever forgotten. */
-const MAX_GAPS = 100;
 const NO_LOSS: Loss = { count: 0, firstMs: null, lastMs: null };
 
 export interface PlaybackEvent {
@@ -259,6 +257,7 @@ export class Journal {
       count: number;
     };
     if (count >= MAX_GAPS) {
+      // The two oldest become one, so no range is ever forgotten.
       const [first, second] = this.gaps() as [Gap, Gap];
       const isOpen = first.fromMs === null || second.fromMs === null;
       this.#store.run(
@@ -313,14 +312,55 @@ export class Journal {
     });
   }
 
-  /** Oldest finished events, for upload. */
+  /** Removes gaps that the service has stored. */
+  acknowledgeGaps(gaps: readonly Gap[]): void {
+    if (gaps.length === 0) return;
+    this.#store.transaction(() => {
+      for (const { fromMs, toMs, reason } of gaps) {
+        // One that was merged with another meanwhile stays.
+        this.#store.run(
+          'DELETE FROM gap WHERE from_ms IS ? AND to_ms = ? AND reason IS ?',
+          fromMs,
+          toMs,
+          reason,
+        );
+      }
+    });
+  }
+
+  /** Finished events that the service has not acknowledged. */
+  queuedCount(): number {
+    const { count } = this.#store.get(
+      'SELECT count(*) AS count FROM playback WHERE outcome IS NOT NULL',
+    ) as { count: number };
+    let unsaved = 0;
+    for (const { outcome } of this.#unsaved.values()) {
+      if (outcome !== null) unsaved += 1;
+    }
+    return count + unsaved;
+  }
+
+  /**
+   * Finished events for upload, by their start. None starts after a play that
+   * is still open or not saved. An event that arrived before an older one could
+   * hide that the older one was lost.
+   */
   pending(limit: number): FinishedEvent[] {
+    let beforeMs = Number.MAX_SAFE_INTEGER;
+    for (const { startedMs } of this.#unsaved.values()) {
+      beforeMs = Math.min(beforeMs, Math.round(startedMs));
+    }
     return this.#store
       .all(
         `SELECT event_id AS eventId, binding_id AS bindingId,
            revision_id AS revisionId, started_ms AS startedMs,
            played_ms AS playedMs, outcome
-         FROM playback WHERE outcome IS NOT NULL ORDER BY rowid LIMIT ?`,
+         FROM playback WHERE outcome IS NOT NULL AND started_ms <= min(?, (
+           SELECT coalesce(min(started_ms), 9e15)
+           FROM playback WHERE outcome IS NULL
+         ))
+         ORDER BY started_ms, rowid LIMIT ?`,
+        beforeMs,
         limit,
       )
       .map((row) => ({ ...row }) as unknown as FinishedEvent);
@@ -333,6 +373,21 @@ export class Journal {
           'DELETE FROM playback WHERE event_id = ? AND outcome IS NOT NULL',
           id,
         );
+      }
+    });
+  }
+
+  /** Removes events that the service refused, and counts them as lost. */
+  refuse(eventIds: readonly string[]): void {
+    this.#store.transaction(() => {
+      for (const id of eventIds) {
+        const row = this.#store.get(
+          'SELECT started_ms AS ms FROM playback WHERE event_id = ?',
+          id,
+        ) as { ms: number } | undefined;
+        if (!row) continue;
+        this.#store.run('DELETE FROM playback WHERE event_id = ?', id);
+        this.#addStoredLoss({ count: 1, firstMs: row.ms, lastMs: row.ms });
       }
     });
   }

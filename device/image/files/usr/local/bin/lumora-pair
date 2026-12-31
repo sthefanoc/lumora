@@ -1,0 +1,12 @@
+#!/bin/sh
+# Claims a pairing code and prints the fingerprint to compare in the console.
+# Without a code it prints the fingerprint again.
+set -eu
+[ $# -le 1 ] || { echo "Usage: lumora-pair [<code>]" >&2; exit 2; }
+if [ $# -eq 1 ]; then
+  set -- pair --config /etc/lumora/agent.json --code "$1"
+else
+  set -- identity --config /etc/lumora/agent.json
+fi
+exec runuser -u lumora-agent -- /opt/lumora/bin/node \
+  --disable-warning=ExperimentalWarning /opt/lumora/agent.js "$@"

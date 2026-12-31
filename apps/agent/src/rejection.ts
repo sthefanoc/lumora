@@ -18,6 +18,9 @@ export type RejectionCode =
   | 'corrupt-asset'
   // The disk or the database
   | StorageCode
+  // Connected, but without a pairing
+  | 'not-paired'
+  | 'already-paired'
   // Another import is running
   | 'busy';
 

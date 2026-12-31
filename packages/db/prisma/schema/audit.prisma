@@ -1,0 +1,32 @@
+/// Append-only. Holds identifiers and changed field names, never content.
+model AuditEvent {
+  organizationId  String   @map("organization_id") @db.Uuid
+  id              String   @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  occurredAt      DateTime @default(dbgenerated("statement_timestamp()")) @map("occurred_at") @db.Timestamptz(3)
+  /// Exactly one actor is set. They have no foreign key, so that history never
+  /// blocks the removal of a person's record.
+  actorUserId     String?  @map("actor_user_id") @db.Uuid
+  actorOperatorId String?  @map("actor_operator_id") @db.Uuid
+  action          String
+  targetType      String   @map("target_type")
+  targetId        String   @map("target_id") @db.Uuid
+  details         Json     @default("{}")
+  requestId       String?  @map("request_id")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([organizationId, id])
+  @@index([organizationId, occurredAt, id])
+  @@map("audit_events")
+}
+
+/// Operator and deployment actions that belong to no single organization.
+model PlatformAuditEvent {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  occurredAt DateTime @default(dbgenerated("statement_timestamp()")) @map("occurred_at") @db.Timestamptz(3)
+  operatorId String   @map("operator_id") @db.Uuid
+  action     String
+  requestId  String?  @map("request_id")
+
+  @@map("platform_audit_events")
+}

@@ -1,0 +1,18 @@
+{
+  "identities": [
+    {
+      "name": "lumora-development",
+      "credentials": [
+        {
+          "accessKey": "lumora-development",
+          "secretKey": "lumora-development"
+        }
+      ],
+      "actions": [
+        "Read:lumora-development",
+        "Write:lumora-development",
+        "List:lumora-development"
+      ]
+    }
+  ]
+}

@@ -7,8 +7,13 @@ Use the Node.js version in `.node-version` and the pnpm version in the `packageM
 ```sh
 corepack enable
 pnpm install --frozen-lockfile
+pnpm dev:up
 pnpm check
 ```
+
+`pnpm dev:up` needs Docker with Compose. The tests need PostgreSQL 16, by default the one it starts. To use another server, set `LUMORA_TEST_DATABASE_URL` to the URL of a superuser. Each test file creates its own database and roles and removes them. Without a server the tests fail instead of being skipped. Tests of uploads also need S3-compatible storage, by default the one that `pnpm dev:up` starts. Set `LUMORA_TEST_STORAGE_ENDPOINT` to use another one with the same bucket and keys.
+
+The worker and its tests need ffmpeg and bubblewrap on Linux with an x86-64 processor. Install them as described in [host requirements](worker.md#host-requirements), including the AppArmor profile on Ubuntu. The tests never run without the sandbox.
 
 The browser tests need the Chromium build of the pinned Playwright version. Install it once:
 
@@ -20,13 +25,34 @@ pnpm --filter @lumora/renderer exec playwright install --with-deps --only-shell 
 
 | Command | Validates |
 | --- | --- |
+| `pnpm generate` | Creates the Prisma client from the schema. Run it after a change to the schema and before a single test. |
 | `pnpm workspace:check` | Every directory in `apps/` and `packages/` has a `typecheck` script, and no test file has a name that every test command would skip. |
 | `pnpm format:check` | Prettier formatting of code and configuration. Run `pnpm format` to fix. |
 | `pnpm lint` | ESLint with type-aware rules. Warnings fail. |
 | `pnpm typecheck` | Strict TypeScript for the root tooling and every workspace package. |
-| `pnpm test` | Vitest unit tests, including the manifest example in [the architecture](architecture.md#example-decoded-manifest-payload). |
+| `pnpm test` | Vitest tests against real PostgreSQL, including the manifest example in [the architecture](architecture.md#example-decoded-manifest-payload). |
 | `pnpm test:browser` | Playwright tests of the built renderer in headless Chromium. |
 | `pnpm docs:check` | Relative links, heading anchors, reference links and `json` code blocks in every Markdown file. External URLs are not fetched. An undefined shortcut reference, a single bracketed label, is not detected because it is also ordinary text. |
+
+## Development services
+
+`pnpm dev:up` starts the services in containers, applies the migrations and seeds the unrelated organizations Aurora and Horizonte through the API. It is safe to repeat. All ports are open on loopback only, and the credentials in `deploy/dev` work nowhere else.
+
+| Service | Address |
+| --- | --- |
+| PostgreSQL | `127.0.0.1:55432`, database `lumora` |
+| S3-compatible storage | `http://localhost:59000`, private bucket `lumora-development` |
+| Test OIDC issuer | `http://localhost:59080`, client `lumora-console-development` |
+| API, after `pnpm dev:api` | `http://127.0.0.1:58080` |
+| Worker, after `pnpm dev:worker` | No address. It processes uploads and compiles schedules. |
+
+- The issuer's sign-in page offers `operator`, and an `-administrator` and `-editor` for `aurora` and `horizonte`. It asks for no password. Tick the box to report MFA, which administrators and the operator need. `newcomer` has no membership, for testing invitations.
+- Each organization has two venues with two screens each. The editor is assigned to the first venue.
+- `pnpm dev:verify` signs in to the running stack and checks isolation, storage, one upload that a worker processes and one notice that reaches a simulated device. CI runs it after `pnpm check`.
+- `pnpm dev:up` also creates a manifest key in `deploy/dev/keys`, which Git ignores. `manifest.json` has the public part for a player.
+- `pnpm dev:down` stops the services and keeps their data. `pnpm dev:reset` also deletes it.
+
+[API and database](api.md) describes the configuration, errors and migrations.
 
 ## Workspace
 
@@ -46,11 +72,15 @@ Browser tests are named `*.browser.spec.ts`. Vitest excludes them, and the packa
 | `@lumora/i18n` | Translations by area, and formatting of dates, numbers and currencies. A test rejects missing keys, plural forms and differing placeholders. |
 | `@lumora/display` | The `portrait-v1` template as a React component. `@lumora/display/text` has the text overflow check without React, for the API. |
 | `@lumora/renderer` | The page that the agent serves on the device. `pnpm --filter @lumora/renderer build` writes it to `apps/renderer/dist`. |
-| `@lumora/agent` | The offline player. Its [guide](player-agent.md) covers commands, configuration and storage. |
+| `@lumora/signing` | Manifest signing and the check of device signatures. The private manifest key comes from the caller, so no key is in the repository. |
+| `@lumora/storage` | Access to the private bucket, and upload and download URLs for one exact file. |
+| `@lumora/worker` | Processes uploads and compiles schedules. Its [guide](worker.md) covers host requirements, isolation and the queue. |
+| `@lumora/agent` | The player. Its [guide](player-agent.md) covers commands, configuration and storage. |
 | `@lumora/device` | The programs around the agent on the Raspberry Pi, such as the supervisor, and the image build. The [operator guide](player-operations.md) covers both. |
 | `@lumora/player-tests` | Simulated T01–T03 and the files for the runs on hardware. See the [test kit](player-test-kit.md). |
+| `@lumora/sync-tests` | T05 and T06 with the agent, the API, the compiler and a fault proxy. See [the player agent](player-agent.md#tests). |
 
-The last two are in `device/` and `tests/player`. `pnpm simulate:player` runs the simulation, which takes minutes and is not part of `pnpm check`.
+The last three are in `device/`, `tests/player` and `tests/sync`. `pnpm simulate:player` runs the simulation, which takes minutes and is not part of `pnpm check`.
 
 The browser tests of the renderer use a small fake agent and synthetic media. Neither is part of a build.
 

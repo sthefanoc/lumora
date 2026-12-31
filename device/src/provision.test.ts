@@ -44,10 +44,20 @@ describe('provision', () => {
       rendererDirectory: paths.renderer,
       port: 8080,
       bindingId,
+      softwareVersion: release.version,
       buildTime: release.buildTime,
       manifestKeys: release.manifestKeys,
     });
     expect(read(paths.kioskConfig)).toEqual({ rotation: 270 });
+  });
+
+  it('accepts a service instead of a binding', () => {
+    const service = { url: 'https://api.example.com', audience: 'lumora-api' };
+    write(paths.device, { service });
+    provision(paths, 8080);
+    const config = read(paths.agentConfig);
+    expect(config).toMatchObject({ service });
+    expect(config).not.toHaveProperty('bindingId');
   });
 
   it('writes nothing without values for the device', () => {
@@ -61,6 +71,12 @@ describe('provision', () => {
     { bindingId: 'not-a-uuid' },
     { bindingId, rotation: 45 },
     { bindingId, manifestKeys: [] },
+    { rotation: 90 },
+    { service: { url: 'http://api.example.com', audience: 'lumora-api' } },
+    {
+      bindingId,
+      service: { url: 'https://api.example.com', audience: 'lumora-api' },
+    },
   ])('keeps the previous configuration for %j', (device) => {
     write(paths.device, { bindingId });
     provision(paths, 8080);
