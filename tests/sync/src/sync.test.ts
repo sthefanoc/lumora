@@ -544,6 +544,11 @@ describe('T06: manifests that must not activate', () => {
   it.each<[string, (exchange: Exchange) => Fault | undefined]>([
     ['401 for the token', () => json(401, { code: 'invalid_token' })],
     [
+      'a refused signature',
+      (exchange) =>
+        isToken(exchange) ? json(401, { code: 'invalid_token' }) : undefined,
+    ],
+    [
       'a revocation without a signed request',
       (exchange) =>
         isToken(exchange)

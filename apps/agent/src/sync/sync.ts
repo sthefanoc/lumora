@@ -153,7 +153,7 @@ export class Sync {
     { content, player }: NonNullable<SyncOptions['playback']>,
     signal: AbortSignal,
   ): Promise<number> {
-    const delayMs = POLL_MS + (Math.random() * 2 - 1) * POLL_JITTER_MS;
+    const delayMs = pollDelay(Math.random());
     const active = readSet(content, 'active');
     const isComplete = active !== null && (await isStored(content, active));
     // Damaged files are fetched again without a new manifest.
@@ -425,6 +425,10 @@ async function isStored(
   }
   return true;
 }
+
+/** @param random From 0 to 1. Players must not poll at the same time. */
+export const pollDelay = (random: number): number =>
+  POLL_MS + (random * 2 - 1) * POLL_JITTER_MS;
 
 /** A stable code for the log. Messages could contain an address. */
 export function codeOf(error: unknown): string {

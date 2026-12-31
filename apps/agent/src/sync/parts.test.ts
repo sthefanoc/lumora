@@ -17,7 +17,8 @@ import { IDLE_TIMEOUT_MS, MAX_WAIT_MS, send, type Fetch } from './client.ts';
 import { Downloads } from './downloads.ts';
 import { pair, readIdentity } from './identity.ts';
 import { defaultRoutes } from './network.ts';
-import { Sync } from './sync.ts';
+import { Loop } from './loop.ts';
+import { pollDelay, Sync } from './sync.ts';
 
 const service = { url: 'http://127.0.0.1', audience: 'test' };
 
@@ -81,6 +82,39 @@ describe('requests', () => {
     await waiting;
     expect(isCancelled).toBe(true);
     expect(await files.receivedBytes([asset])).toBe(2);
+  });
+});
+
+describe('waiting', () => {
+  it('spreads polls around 30 seconds', () => {
+    expect([0, 0.5, 1].map(pollDelay)).toEqual([25_000, 30_000, 35_000]);
+  });
+
+  it.each([
+    [1, [5, 10, 20, 40, 80, 160, 300, 300, 300]],
+    [0, [2.5, 5, 10, 20, 40, 80, 150, 150, 150]],
+  ])('grows up to five minutes with random %d', async (random, seconds) => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const times: number[] = [];
+    const loop = new Loop({
+      run: () => {
+        times.push(Date.now());
+        return Promise.reject(new Error('offline'));
+      },
+      random: () => random,
+      onFailure: () => {},
+      onSuccess: () => {},
+      onRevoked: () => {},
+    });
+    await vi.advanceTimersByTimeAsync(30 * 60_000);
+    await loop.stop();
+    const waits = times.slice(1).map((time, index) => time - times[index]!);
+    expect(waits.slice(0, seconds.length)).toEqual(
+      seconds.map((value) => value * 1_000),
+    );
   });
 });
 
