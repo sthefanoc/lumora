@@ -90,6 +90,18 @@
   background: #0d151d;
 }
 
+/* Around the element with the current picture. */
+.lumora-display .picture,
+.lumora-display .picture > * {
+  display: block;
+  width: 972px;
+  height: 777.6px;
+}
+
+.lumora-display .picture > * {
+  object-fit: contain;
+}
+
 .lumora-display .notice {
   background: #f4f1ea;
   color: #14202b;

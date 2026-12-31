@@ -1,0 +1,66 @@
+# Development services. All ports are published on loopback only, and every
+# credential in this directory is for development only.
+name: lumora-development
+
+services:
+  database:
+    image: postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
+    environment:
+      POSTGRES_PASSWORD: postgres
+    ports: ['127.0.0.1:55432:5432']
+    volumes:
+      - database:/var/lib/postgresql/data
+      - ./owner.sql:/docker-entrypoint-initdb.d/owner.sql:ro
+    healthcheck:
+      # The first start listens on a socket only while it runs owner.sql.
+      test: ['CMD', 'pg_isready', '--host=127.0.0.1', '--username=postgres']
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      start_interval: 1s
+
+  storage:
+    image: chrislusf/seaweedfs:4.59@sha256:99e4fa17c0e5e449e75faa67957a6216b4c342f9c5ab868474c25d5f028c3aef
+    command:
+      - server
+      - -dir=/data
+      - -s3
+      - -s3.config=/etc/lumora/s3.json
+      # Browsers may use signed URLs only from the console and its browser tests.
+      - -s3.allowedOrigins=http://localhost:5173,http://localhost:5174
+    ports: ['127.0.0.1:59000:8333']
+    volumes:
+      - storage:/data
+      - ./s3.json:/etc/lumora/s3.json:ro
+    healthcheck:
+      # Healthy once the private bucket exists.
+      test:
+        - CMD-SHELL
+        - >-
+          wget -q -O /dev/null http://127.0.0.1:8333/healthz &&
+          (echo 's3.bucket.list' | weed shell 2>/dev/null | grep -q lumora-development ||
+          (echo 's3.bucket.create -name lumora-development' | weed shell && exit 1))
+      interval: 30s
+      timeout: 20s
+      start_period: 60s
+      start_interval: 1s
+
+  issuer:
+    image: node:22.24.0-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400
+    command: ['node', '/issuer/main.ts']
+    user: node
+    read_only: true
+    ports: ['127.0.0.1:59080:59080']
+    volumes:
+      - ./issuer:/issuer:ro
+    healthcheck:
+      test:
+        ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1:59080/jwks']
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      start_interval: 1s
+
+volumes:
+  database:
+  storage:

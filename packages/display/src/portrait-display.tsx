@@ -41,7 +41,10 @@ export interface PortraitDisplayProps {
   /** Schedule clock in UTC milliseconds. It selects the page of each feed. */
   instant: number;
   mediaUrl: (digest: string) => string;
-  /** The current picture. Branding fills the region when it is null. */
+  /**
+   * An element of the class `picture` that holds the current image or clip.
+   * Branding fills the region when it is null.
+   */
   media: ReactNode;
 }
 

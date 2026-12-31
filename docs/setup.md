@@ -1,6 +1,6 @@
 # Installation and operations
 
-This is the provisioning plan. The [player operator guide](player-operations.md) covers the part that exists: the image of the player and the setup of a device.
+This is the provisioning plan. The [player operator guide](player-operations.md) covers the image of the player and the setup of a device, and [development](development.md#development-services) covers the development services. Other setup scripts do not exist yet.
 
 ## Lab baseline
 

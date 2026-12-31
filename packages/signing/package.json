@@ -1,0 +1,18 @@
+{
+  "name": "@lumora/signing",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@lumora/contracts": "workspace:*"
+  },
+  "devDependencies": {
+    "jose": "6.3.1"
+  }
+}

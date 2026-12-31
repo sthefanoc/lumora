@@ -34,7 +34,7 @@ Use UUIDs and UTC timestamps. Include organization_id in every tenant key and fo
 | Manifest | Per-screen increasing generation, binding ID, schema, payload, signature, creation time and activation receipt |
 | Playback, heartbeat, audit | Unique device/event ID, media revision, timing, outcome, diagnostics and attributable administrative actions |
 
-Stage uploads in quarantine. Inspect actual type, size, dimensions and duration in an isolated worker. Limit source files to 100 MiB. Normalize to JPEG/PNG or silent H.264 MP4, yuv420p, up to 1080p30. Reject malformed inputs, unsupported codecs and expired rights. [Decision 0013](decisions/0013-upload-processing-and-digests.md) sets the processing limits and names both digests. Clean orphaned uploads after 24 hours. Retain published objects through the authorized offline window.
+Stage uploads in quarantine. Inspect actual type, size, dimensions and duration in an isolated worker. Limit source files to 100 MiB. Normalize to JPEG/PNG or silent H.264 MP4, yuv420p, up to 1080p30. Reject malformed inputs, unsupported codecs and expired rights. [Decision 0013](decisions/0013-upload-processing-and-digests.md) sets the processing limits and names both digests. Clean orphaned uploads after 24 hours. [Background worker](worker.md) describes the implementation. Retain published objects through the authorized offline window.
 
 ## HTTP interface
 
@@ -45,10 +45,11 @@ Requests by people name their organization in the X-Organization-Id header. List
 | Method and path | Request → result |
 | --- | --- |
 | GET, PATCH /me | Memberships and console language → updated user |
-| GET, POST /organizations | Operator only. Name → 201 organization and first administrator invitation |
+| GET, POST /organizations | Operator only. Name and administrator's name → 201 organization and first administrator invitation |
+| POST /organizations/{id}/administrator-invitation | Operator only, while nobody has joined → replaces the expired first invitation |
 | GET /operator/devices | Operator only. Device health by organization and screen ID, without tenant content |
-| GET, POST /memberships | Role and venues → 201 membership and single-use invitation link |
-| PATCH, DELETE /memberships/{id} | Role or venues, or removal → effective on the next request |
+| GET, POST /memberships | Name, role and venues → 201 membership and single-use invitation link |
+| PATCH, DELETE /memberships/{id} | Name, role or venues, or removal → effective on the next request |
 | POST /invitations/accept | Invitation token → membership of the signed-in user |
 | GET, POST /access-grants | Operator and expiry up to 24 hours → 201 read-only grant |
 | DELETE /access-grants/{id} | Ends the grant |
@@ -64,21 +65,23 @@ Requests by people name their organization in the X-Organization-Id header. List
 | POST /bindings/{id}/confirm | Fingerprint → current binding, previous one revoked |
 | POST /bindings/{id}/revoke | Administrator or operator. Reason → revoked binding |
 | POST /devices/challenges, POST /devices/tokens | Binding ID → one-use nonce, then signed nonce → 15-minute token |
-| POST /assets | Type, source length, source digest and rights expiry or null → asset ID and constrained upload URL. Storage completion triggers inspection. |
+| POST /assets | Type, source length, source digest and rights expiry or null → asset ID and constrained upload URL |
+| POST /assets/{id}/complete | Confirms the stored upload → 202 and the state. Starts inspection once. |
 | GET /assets, GET /assets/{id} | Processing state, normalized digest or failure code |
+| GET /assets/{id}/content | Publishable asset → short-lived download URL for preview and approval |
 | GET, POST /notices, GET, POST /campaigns | Draft fields → revision ID and ETag |
 | GET, PATCH /notices/{id}, GET, PATCH /campaigns/{id} | Draft fields and If-Match → new revision ID and ETag |
 | POST /campaigns/{id}/approve, POST /campaigns/{id}/reject | Revision → decision attributed to the authenticated administrator |
-| GET, POST /publications | Revision, targets, interval and If-Match → 202 publication ID |
+| GET, POST /publications | Revision, targets, interval, If-Match and Idempotency-Key → 202 publication ID |
 | GET /publications/{id} | Per-screen delivery status and last error |
-| POST /publications/{id}/withdraw | Reason → 202 replacement job |
+| POST /publications/{id}/withdraw | Reason and Idempotency-Key → 202 replacement job |
 | GET /audit-events | Filtered history as JSON or CSV export |
 | GET /device/manifest | If-None-Match → 304 or 200 signed schedule with ETag |
 | GET /device/assets/{digest} | Authorized manifest membership → fresh short-lived download URL |
 | POST /device/heartbeat | Active, staged and highest accepted generation, supported schemas, renderer progress, clock, disk, temperature, queued events and errors → server time and receipt |
 | POST /device/events | Up to 100 playback events → acknowledged IDs and per-item errors |
 
-Require Idempotency-Key for publishing and withdrawal. Persist the result per actor and key for 24 hours. Return 409 for different payloads reusing a key, 412 for stale edits, 422 for invalid schedules, 401 for invalid identity, 403 for a forbidden action on a visible resource and 404 for inaccessible tenant resources. Return code, field errors and requestId without sensitive details. Honor Retry-After on 429.
+Require Idempotency-Key for publishing and withdrawal. Persist the result per actor and key for 24 hours. Return 409 for different payloads reusing a key, 412 for stale edits, 428 without a required If-Match, 422 for invalid schedules, 401 for invalid identity, 403 for a forbidden action on a visible resource and 404 for inaccessible tenant resources. Return code, field errors and requestId without sensitive details. [API and database](api.md#requests-and-errors) lists the codes. Honor Retry-After on 429.
 
 ## Example decoded manifest payload
 
@@ -160,7 +163,7 @@ Media items add digest, position and durationMs. Asset entries carry SHA-256 dig
 
 ## Synchronization and failure handling
 
-1. Commit a publication and outbox entry together. Serialize compilation per screen, recompute from current publishable revisions and increment generation. A notice is publishable without approval. A campaign needs approval of its exact revision. Renew the 96-hour manifest lease when 84 hours or less remain. Renewal creates a new generation and ETag. Bound each item's end by its rights expiry.
+1. Commit a publication and outbox entry together. Serialize compilation per screen, recompute from current publishable revisions and increment generation. A notice is publishable without approval. A campaign needs approval of its exact revision. Renew the 96-hour manifest lease when 84 hours or less remain. Renewal creates a new generation and ETag. Bound each item's end by its rights expiry. [Decision 0015](decisions/0015-publishing-and-compilation.md) describes the outbox and compiler.
 2. Poll every 30 seconds with jitter. Retry transient failures with exponential backoff up to five minutes and poll immediately on network restoration. Fetch only changed content. Cache hits avoid video traffic when quotes change.
 3. Verify signature, binding, schema, validity and increasing generation before staging. Resume partial downloads with Range and a stable object version. Restart if the version changes. Verify length and digest. Never activate a partial set.
 4. Flush files to durable storage, rename into the digest cache and commit the active pointer in a SQLite transaction. Keep the previous verified set for crash recovery. Preserve the highest accepted generation. Correct bad content by publishing a higher generation.

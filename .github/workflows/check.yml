@@ -17,7 +17,7 @@ jobs:
   check:
     name: check
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -28,6 +28,17 @@ jobs:
       # Corepack installs the pnpm version and hash pinned in package.json.
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
+      # Starts PostgreSQL, storage and the test issuer, migrates an empty database
+      # and seeds two organizations. The tests use the same PostgreSQL server.
+      - run: pnpm dev:up
+      # The worker isolates media tools with bubblewrap. The profile allows user
+      # namespaces for that one program and keeps the restriction for others.
+      - run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends bubblewrap ffmpeg
+          sudo install -m 644 deploy/worker/bwrap.apparmor /etc/apparmor.d/lumora-bwrap
+          sudo apparmor_parser --replace /etc/apparmor.d/lumora-bwrap
       # The version that the pinned Playwright package expects.
       - run: pnpm --filter @lumora/renderer exec playwright install --with-deps --only-shell chromium
       - run: pnpm check
+      - run: pnpm dev:verify

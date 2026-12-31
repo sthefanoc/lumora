@@ -33,6 +33,10 @@ describe('checkWorkspace', () => {
     expect(check({ 'apps/api/src/main.ts': '' })).toEqual([
       'apps/api: missing package.json',
     ]);
+    expect(check({ 'tests/e2e/journey.browser.spec.ts': '' })).toEqual([
+      'tests/e2e: missing package.json',
+      'tests/e2e/journey.browser.spec.ts: tests/e2e has no test:browser script',
+    ]);
   });
 
   it.each([
