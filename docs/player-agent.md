@@ -61,7 +61,9 @@ Start the agent with the configuration above. A device without a pairing serves 
 - Polling uses an ETag every 25–35 seconds. Failures back off with jitter up to five minutes. A new default route wakes the loops within one second. A service outage that leaves the route intact recovers on the next retry, and the first task that succeeds wakes the others. A `Retry-After` of the service is always respected, up to five minutes.
 - A partial download stays under `downloads/`. Every new contact requests a fresh URL. A strong ETag allows a Range request with If-Range. The player discards an inconsistent partial response and accepts a complete replacement only after verification. No bearer token goes to storage.
 - A heartbeat every minute reports the active, staged and highest accepted generations and outstanding gaps. A player selection also requests a heartbeat. Only an activation reported by the device confirms the generation. The API can report missing evidence after a crash even when the number of lost events is unknown.
-- The agent uploads the oldest events first, up to 100 per request. It retries missing acknowledgments and counts rejected events as lost. A temporary authentication failure keeps playback intact. A signed challenge refused with `binding_revoked` switches to the slate and removes media, schedules, queued events and the identity. An interrupted wipe resumes at startup.
+- The agent uploads the oldest events first, up to 100 per request. It retries missing acknowledgments and counts rejected events as lost. A temporary authentication failure keeps playback intact. A signed challenge refused with `binding_revoked` switches to the slate and removes everything.
+- A revocation first removes the identity with its key, then schedules, media and queued events. Without an identity the agent shows only the slate and removes any content that it finds, so a kill or a power cut in between cannot bring content back. No step needs free space. If the disk is **read-only**, nothing can be removed. The agent then shows the slate and tries again every second, but after a restart without a network it plays until the end of the lease. Destroy or erase such a device.
+- A request may take 60 seconds with its whole answer, and one for a manifest three minutes, enough for the largest one at 70 kbit/s. A media download has no total limit, but every minute must bring at least 64 KiB. Any request ends after 20 seconds without data. Received parts stay, so an ended download continues later.
 - A disconnected player cannot receive a withdrawal or revocation. It may continue to display content until its local end, the end of the lease (up to 96 hours), or reconnection, whichever stops playback first. Revoke a lost device immediately and record the exposure window. For replacement, check the last contact and wait for zero queued events if possible. Unsent events on a revoked device are lost.
 
 - With 20% of the disk or less left, downloads pause with `insufficient-storage`. The active set stays, and the agent tries again at least every five minutes.
@@ -71,14 +73,14 @@ The log names what fails: `sync-failed` has the `task` (`poll`, `download`, `hea
 
 ### Tests
 
-`pnpm exec vitest run tests/sync` runs **T05** and **T06** with the agent, the real API, compiler, PostgreSQL and storage. It needs `pnpm dev:up` and takes about three minutes. A fault proxy stands for the network: it cuts contacts after 3 MB of a 20 MB file, changes bytes, loses answers and answers in place of the service. The network, the clocks and the size of the disk are **simulated**, and no page draws. This is no evidence for a Raspberry Pi or a cabin.
+`pnpm exec vitest run tests/sync` runs **T05** and **T06** with the agent, the real API, compiler, PostgreSQL and storage. It needs `pnpm dev:up` and takes about four minutes. A fault proxy stands for the network: it cuts contacts after 3 MB of a 20 MB file, changes bytes, loses answers and answers in place of the service. The network, the clocks and the size of the disk are **simulated**. One test also kills the agent while the real page plays in Chromium, and compares what the page reported with the stored events and gaps. This is no evidence for a Raspberry Pi or a cabin.
 
 `pnpm exec vitest run apps/agent/src/sync` covers the parts without a service, such as backoff and `Retry-After`.
 
 ## Activation
 
 1. Take the import lock. A second import gets `busy`. The lock ends with its process, and a damaged lock file is repaired.
-2. Verify the size, header, signature, schema and binding.
+2. Verify the size, header, signature, schema and binding. The number and size of the parts are checked before anything is decoded, because decoding holds up the display states.
 3. Check the lease against trusted time. Without trusted time the answer is `clock-untrusted`, and the caller can try again later.
 4. Record the generation as the highest accepted one. From here an older generation is refused, even if this one never activates. The same generation needs identical bytes.
 5. Empty the staging directory. Keep 20% of the disk free and evict media that neither the new, active nor previous set uses, only as needed.

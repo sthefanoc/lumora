@@ -1,5 +1,6 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { setTimeout as delay } from 'node:timers/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createCode } from '@lumora/api/src/devices/testing.ts';
@@ -24,10 +25,12 @@ import {
 } from 'vitest';
 import { FaultProxy, type Exchange, type Fault } from './fault-proxy.ts';
 import { ConnectedPlayer } from './player.ts';
+import { Screen } from './screen.ts';
 
 /**
  * T05 and T06 with the real agent, API, compiler, PostgreSQL and storage. The
- * network, the clock and the size of the disk are SIMULATED, and no page draws.
+ * network, the clock and the size of the disk are SIMULATED. A page draws only
+ * in the test of playback outcomes.
  */
 
 const MEGABYTE = 1024 * 1024;
@@ -43,8 +46,10 @@ let storage: Storage;
 let tenant: Tenant;
 let author: Author;
 let apiUrl: string;
+let uploads: string;
 
 beforeAll(async () => {
+  uploads = mkdtempSync(join(tmpdir(), 'lumora-uploads-'));
   storage = await openTestStorage();
   network = new FaultProxy();
   let target = '';
@@ -67,6 +72,8 @@ beforeAll(async () => {
 }, 60_000);
 
 afterAll(async () => {
+  // Also what an upload that hangs has left.
+  rmSync(uploads, { recursive: true, force: true });
   await bench.stop();
   await service.stop();
   await network.stop();
@@ -83,10 +90,14 @@ afterEach(() => {
 const until = (check: () => unknown, timeout = 20_000) =>
   expect.poll(check, { timeout, interval: 50 }).toBe(true);
 
+const playerOptions = () =>
+  [
+    { url: apiUrl, audience: 'lumora-api' },
+    [{ ...manifestKey.verificationKey, kty: 'OKP', crv: 'Ed25519' }],
+  ] satisfies ConstructorParameters<typeof ConnectedPlayer>;
+
 const newPlayer = () => {
-  const player = new ConnectedPlayer({ url: apiUrl, audience: 'lumora-api' }, [
-    { ...manifestKey.verificationKey, kty: 'OKP', crv: 'Ed25519' },
-  ]);
+  const player = new ConnectedPlayer(...playerOptions());
   onTestFinished(() => player.remove());
   return player;
 };
@@ -113,10 +124,18 @@ async function pairedPlayer(): Promise<{
 }
 
 /** A file in the storage. `stored` replaces its bytes. */
-async function addFile(byteLength: number, stored?: Buffer) {
-  const bytes = randomBytes(byteLength);
+async function addFile(
+  content: number | Buffer,
+  stored?: Buffer,
+  media: Parameters<Workbench['addAsset']>[1] = {},
+) {
+  const bytes = typeof content === 'number' ? randomBytes(content) : content;
   const digest = createHash('sha256').update(bytes).digest('hex');
-  const { id } = await bench.addAsset(tenant.id, { digest, byteLength });
+  const { id } = await bench.addAsset(tenant.id, {
+    ...media,
+    digest,
+    byteLength: bytes.length,
+  });
   const store = (content: Buffer) =>
     upload(mediaKey(tenant.id, id, digest), content);
   await store(stored ?? bytes);
@@ -124,7 +143,7 @@ async function addFile(byteLength: number, stored?: Buffer) {
 }
 
 async function upload(key: string, bytes: Buffer): Promise<void> {
-  const path = join(tmpdir(), `lumora-sync-${randomUUID()}`);
+  const path = join(uploads, randomUUID());
   writeFileSync(path, bytes);
   try {
     await storage.upload(
@@ -138,7 +157,7 @@ async function upload(key: string, bytes: Buffer): Promise<void> {
       AbortSignal.timeout(30_000),
     );
   } finally {
-    rmSync(path);
+    rmSync(path, { force: true });
   }
 }
 
@@ -841,4 +860,134 @@ describe('reports', () => {
     },
     40_000,
   );
+});
+
+describe('playback outcomes', () => {
+  it('are reported once or covered by a gap when the agent is killed', async () => {
+    const screenId = await bench.createScreen(tenant);
+    const screen = new Screen(...playerOptions());
+    onTestFinished(() => screen.remove());
+    const { bindingId, fingerprint } = await screen.prepare(
+      await createCode(tenant, screenId),
+    );
+    await author.expect('POST', `/bindings/${bindingId}/confirm`, {
+      fingerprint,
+    });
+    const clip = readFileSync(
+      new URL('../../player/media/clip.mp4', import.meta.url),
+    );
+    const video = { mimeType: 'video/mp4', durationMs: 4_000 } as const;
+    // The second file is no clip, so the page reports it as failed.
+    for (const bytes of [clip, randomBytes(1_000)]) {
+      const { id } = await addFile(bytes, undefined, video);
+      await publishFile(id, screenId);
+    }
+    // Every third upload of events loses its answer.
+    let uploads = 0;
+    network.fault = ({ path }) =>
+      path === EVENTS && (uploads += 1) % 3 === 0
+        ? { loseAnswer: true }
+        : undefined;
+    await screen.start();
+    await screen.openPage();
+    await until(() => screen.count('completed') > 0);
+    await until(() => screen.count('failed') > 0);
+
+    // At different moments of a play, also during an upload.
+    for (const waitMs of [300, 4_100, 1_100, 2_300, 5_200, 40, 3_900, 4_300]) {
+      screen.send('network-returns');
+      await delay(waitMs);
+      await screen.kill();
+      await screen.start();
+    }
+    // The page can end as well.
+    await until(() => screen.count('completed') > 0);
+    await delay(1_000);
+    await screen.openPage();
+    await until(() => screen.count('completed') > 1);
+    const settled = new Set(screen.plays.keys());
+
+    // From here on the agent cannot store any outcome before its end.
+    screen.send('disk-full');
+    const before = screen.count('completed');
+    await until(() => screen.count('completed') > before + 1);
+    const fullRun = screen.run;
+    await screen.kill();
+    const killedMs = Date.now();
+    await screen.start();
+    await until(() => screen.count('completed') > 0);
+    await screen.kill();
+    // Uploads what the last run has left.
+    await screen.start();
+    network.fault = () => undefined;
+
+    const stored = async () => {
+      const { rows } = await bench.admin.query<{
+        id: string;
+        outcome: string;
+        played_ms: number;
+      }>(
+        'SELECT id, outcome, played_ms FROM playback_events WHERE binding_id = $1',
+        [bindingId],
+      );
+      return new Map(rows.map((row) => [row.id, row]));
+    };
+    const plays = () =>
+      [...screen.plays].filter(([, play]) => play.run < screen.run);
+    const isCovered = async (seenMs: number) =>
+      (await gapsOf(bindingId)).some(
+        ({ reason, starts_at, ends_at }) =>
+          reason === 'not_recorded' &&
+          starts_at.getTime() <= seenMs &&
+          seenMs <= ends_at.getTime(),
+      );
+    await until(async () => {
+      screen.send('network-returns');
+      await delay(500);
+      const events = await stored();
+      for (const [id, { seenMs }] of plays()) {
+        if (!events.has(id) && !(await isCovered(seenMs))) return false;
+      }
+      return true;
+    }, 40_000);
+
+    const events = await stored();
+    for (const [id, play] of plays()) {
+      const event = events.get(id);
+      if (!event) {
+        // Only the full disk may lose an event.
+        expect(settled.has(id), id).toBe(false);
+        expect(play.seenMs).toBeLessThan(killedMs);
+        continue;
+      }
+      const { outcome, answer } = play;
+      if (outcome && answer?.run === play.run && play.run !== fullRun) {
+        // What the page was told is stored is what the service has.
+        expect(answer.status).toBe(204);
+        expect(event.outcome).toBe(outcome.outcome);
+        expect(event.played_ms).toBe(outcome.playedMs);
+      } else if (play.run !== fullRun) {
+        // A kill before the answer can come before or after the write.
+        expect(['interrupted', outcome?.outcome]).toContain(event.outcome);
+      }
+      // Nobody pays for a play that the page did not complete.
+      if (event.outcome === 'completed') {
+        expect(outcome?.outcome).toBe('completed');
+      }
+    }
+    // The agent opens a play before the page can show it.
+    for (const [id, event] of events) {
+      if (!screen.plays.has(id)) expect(event.outcome).toBe('interrupted');
+    }
+    const outcomes = [...events.values()].map(({ outcome }) => outcome);
+    expect(new Set(outcomes)).toEqual(
+      new Set(['completed', 'interrupted', 'failed']),
+    );
+    // One of the new player and one of the full disk, none of a kill.
+    expect(
+      (await gapsOf(bindingId)).filter(
+        ({ reason }) => reason === 'not_recorded',
+      ),
+    ).toHaveLength(2);
+  }, 180_000);
 });

@@ -90,6 +90,7 @@ export class Workbench {
       state?: 'ready' | 'processing';
       digest?: string;
       byteLength?: number;
+      durationMs?: number;
     } = {},
   ): Promise<{ id: string; digest: string }> {
     const digest = change.digest ?? randomBytes(32).toString('hex');
@@ -109,7 +110,13 @@ export class Workbench {
         digest,
         change.rightsExpireAt ?? null,
         ...(ready
-          ? [digest, change.byteLength ?? 5, mimeType, 100, 10_000]
+          ? [
+              digest,
+              change.byteLength ?? 5,
+              mimeType,
+              100,
+              change.durationMs ?? 10_000,
+            ]
           : [null, null, null, null, null]),
       ],
     );

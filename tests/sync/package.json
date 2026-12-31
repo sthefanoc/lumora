@@ -12,5 +12,8 @@
     "@lumora/contracts": "workspace:*",
     "@lumora/schedule": "workspace:*",
     "@lumora/storage": "workspace:*"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.63.0"
   }
 }
