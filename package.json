@@ -10,6 +10,7 @@
   "scripts": {
     "check": "pnpm run generate && pnpm run workspace:check && pnpm run format:check && pnpm run lint && pnpm run typecheck && pnpm run test && pnpm run test:browser && pnpm run docs:check",
     "dev:api": "pnpm --filter @lumora/api build && node --env-file=deploy/dev/api.env apps/api/dist/main.js",
+    "dev:console": "pnpm --filter @lumora/console build && node --env-file=deploy/dev/console.env apps/console/server/main.ts",
     "dev:down": "docker compose --file deploy/dev/compose.yaml down",
     "dev:reset": "docker compose --file deploy/dev/compose.yaml down --volumes",
     "dev:up": "pnpm run generate && node deploy/dev/up.ts",

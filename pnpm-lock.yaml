@@ -109,6 +109,40 @@ importers:
         specifier: 8.23.1
         version: 8.23.1
 
+  apps/console:
+    dependencies:
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@lumora/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@lumora/display':
+        specifier: workspace:*
+        version: link:../../packages/display
+      '@lumora/i18n':
+        specifier: workspace:*
+        version: link:../../packages/i18n
+      '@lumora/schedule':
+        specifier: workspace:*
+        version: link:../../packages/schedule
+      '@types/react':
+        specifier: 19.3.4
+        version: 19.3.4
+      '@types/react-dom':
+        specifier: 19.3.0
+        version: 19.3.0(@types/react@19.3.4)
+      react:
+        specifier: 19.3.1
+        version: 19.3.1
+      react-dom:
+        specifier: 19.3.1
+        version: 19.3.1(react@19.3.1)
+      vite:
+        specifier: 8.4.6
+        version: 8.4.6(@types/node@22.20.8)(esbuild@0.28.2)(jiti@2.7.0)
+
   apps/renderer:
     devDependencies:
       '@lumora/contracts':

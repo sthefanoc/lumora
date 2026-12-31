@@ -1,17 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { playerMessages } from './index.ts';
+import { consoleMessages, playerMessages } from './index.ts';
 import { catalogProblems, createTranslator, type Catalog } from './messages.ts';
 
 const locales = ['pt-BR', 'en', 'es', 'fr'] as const;
 
 // Add every new area here.
-it.each([['player', playerMessages]])(
-  'has a complete %s catalog',
-  (_, catalogs) => {
-    expect(Object.keys(catalogs)).toEqual(locales);
-    expect(catalogProblems(catalogs)).toEqual([]);
-  },
-);
+it.each([
+  ['player', playerMessages],
+  ['console', consoleMessages],
+])('has a complete %s catalog', (_, catalogs) => {
+  expect(Object.keys(catalogs)).toEqual(locales);
+  expect(catalogProblems(catalogs)).toEqual([]);
+});
 
 describe('catalogProblems', () => {
   const check = (en: Catalog, fr: Catalog) =>

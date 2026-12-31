@@ -80,7 +80,7 @@ An error has a stable `code`, `fieldErrors` with a `path` and `code` each, and t
 | 500 | `internal_error` |
 | 503 | `identity_provider_unavailable`, `storage_unavailable` |
 
-The field codes are `required`, `invalid_value`, `too_short`, `too_long`, `unknown_field`, `duplicate_value`, `control_character_not_allowed`, `markup_not_allowed`, `text_overflow`, `must_be_future`, `end_not_after_start`, `outside_approved_interval`, `exceeds_24_hours`, `exceeds_100_mib`, `administrator_has_all_venues`, `orientation_not_available`, `reference_not_found`, `asset_not_publishable`, `asset_type_not_allowed`, `different_venue`, `fingerprint_mismatch` and `binding_mismatch`. Both lists are defined in `apps/api/src/errors.ts`.
+The field codes are `required`, `invalid_value`, `too_short`, `too_long`, `unknown_field`, `duplicate_value`, `control_character_not_allowed`, `markup_not_allowed`, `text_overflow`, `must_be_future`, `end_not_after_start`, `outside_approved_interval`, `exceeds_24_hours`, `exceeds_100_mib`, `administrator_has_all_venues`, `orientation_not_available`, `reference_not_found`, `asset_not_publishable`, `asset_type_not_allowed`, `different_venue`, `fingerprint_mismatch` and `binding_mismatch`. Both lists are defined in `packages/contracts/src/errors.ts`.
 
 If a right ends during a request, the database refuses the write and the answer is 403 `forbidden`. A missing privilege of the runtime role is a fault and stays a 500.
 
