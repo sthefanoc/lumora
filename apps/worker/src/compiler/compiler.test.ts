@@ -54,16 +54,17 @@ beforeAll(async () => {
   admin = new pg.Client({ connectionString: test.adminUrl });
   await admin.connect();
   organization = await insert(`organizations (name) VALUES ('a')`, []);
-  venue = await insert(
-    `venues (organization_id, name, time_zone, locale, hours, branding_name)
-     VALUES ($1, 'x', 'America/Sao_Paulo', 'pt-BR', '"always"', 'Towers')`,
-    [organization],
-  );
 }, 60_000);
 
 beforeEach(async () => {
   logs = [];
   await admin.query('DELETE FROM jobs');
+  // A change of a venue compiles all of its screens, so each test has its own.
+  venue = await insert(
+    `venues (organization_id, name, time_zone, locale, hours, branding_name)
+     VALUES ($1, 'x', 'America/Sao_Paulo', 'pt-BR', '"always"', 'Towers')`,
+    [organization],
+  );
 });
 
 afterAll(async () => {

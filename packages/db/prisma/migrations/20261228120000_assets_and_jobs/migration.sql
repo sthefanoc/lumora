@@ -122,11 +122,9 @@ RETURNS TABLE (
   organization_id uuid, id uuid, kind text, subject_id uuid, attempt integer, lease_token uuid)
 LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
 BEGIN ATOMIC
-  UPDATE public.jobs j
-  SET attempts = j.attempts + 1,
-    lease_token = gen_random_uuid(),
-    leased_until = statement_timestamp() + interval '2 minutes'
-  FROM (
+  -- Materialized, so that no plan can choose a job more than once. The others
+  -- would be leased without a worker that knows of them.
+  WITH next AS MATERIALIZED (
     SELECT due.organization_id, due.id FROM public.jobs due
     WHERE due.kind = ANY (p_kinds)
       AND due.run_at <= statement_timestamp()
@@ -134,7 +132,12 @@ BEGIN ATOMIC
     ORDER BY due.run_at
     LIMIT 1
     FOR UPDATE SKIP LOCKED
-  ) next
+  )
+  UPDATE public.jobs j
+  SET attempts = j.attempts + 1,
+    lease_token = gen_random_uuid(),
+    leased_until = statement_timestamp() + interval '2 minutes'
+  FROM next
   WHERE j.organization_id = next.organization_id AND j.id = next.id
   RETURNING j.organization_id, j.id, j.kind, j.subject_id, j.attempts, j.lease_token;
 END;

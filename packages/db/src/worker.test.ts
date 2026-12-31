@@ -158,6 +158,23 @@ describe('claim_job', () => {
     );
   });
 
+  it('leases one job also when the statistics are out of date', async () => {
+    // For one row, the planner puts the choice of the next job inside a loop.
+    // It could then lease others, which no worker would know of.
+    await addJob(a);
+    await admin.query('VACUUM (FULL, ANALYZE) jobs');
+    await admin.query(
+      `INSERT INTO jobs (organization_id, kind, subject_id, run_at)
+       SELECT $1, 'asset.process', gen_random_uuid(), now() - interval '1 second'
+       FROM generate_series(1, 5)`,
+      [a.id],
+    );
+    const { rows } = await query({}, 'SELECT * FROM app.claim_job($1)', [
+      [...kinds],
+    ]);
+    expect(rows).toHaveLength(1);
+  });
+
   it('gives the job away again after the lease, and counts the attempt', async () => {
     await addJob(a);
     const first = await claim();

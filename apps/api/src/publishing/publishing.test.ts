@@ -1447,6 +1447,8 @@ describe('a compiler that hangs', () => {
       const publications = notices.map((notice) =>
         administrator.tryPublish(notice, [screenId]),
       );
+      let answered = false;
+      void Promise.race(publications).then(() => (answered = true));
       await delay(200);
       const venue = `/venues/${b.venues[0]}`;
       expect((await stranger.request('GET', venue)).status).toBe(200);
@@ -1461,7 +1463,7 @@ describe('a compiler that hangs', () => {
       );
       expect(status).toBe(200);
       // All of this happened while the publications were waiting.
-      expect(await worker.isLocked()).toBe(true);
+      expect(answered).toBe(false);
       const answers = await Promise.all(publications);
       expect(answers.map((answer) => answer.status)).toEqual(
         notices.map(() => 202),
