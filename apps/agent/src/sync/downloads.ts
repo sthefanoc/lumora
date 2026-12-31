@@ -117,8 +117,7 @@ export class Downloads {
       }
       const file = await open(this.path(digest), offset > 0 ? 'a' : 'w');
       try {
-        for await (const chunk of body as AsyncIterable<Uint8Array>) {
-          limit.touch();
+        for await (const chunk of limit.read(response)) {
           offset += chunk.length;
           if (offset > byteLength) {
             throw new Rejection('corrupt-asset', `Too long: ${digest}`);

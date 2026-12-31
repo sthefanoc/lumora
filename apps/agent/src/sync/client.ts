@@ -71,22 +71,51 @@ export class Answer {
   }
 }
 
-/** Aborts when nothing calls `touch` for the idle time. */
+/** Ends a request when its caller does, or when no data arrives any more. */
 export function idleLimit(signal?: AbortSignal) {
-  const idle = new AbortController();
+  const controller = new AbortController();
   let timer: NodeJS.Timeout;
   const touch = () => {
     clearTimeout(timer);
     timer = setTimeout(() => {
-      idle.abort(new DOMException('No data', 'TimeoutError'));
+      controller.abort(new DOMException('No data', 'TimeoutError'));
     }, IDLE_TIMEOUT_MS);
   };
+  const abort = () => {
+    controller.abort(signal?.reason);
+  };
+  if (signal?.aborted) abort();
+  signal?.addEventListener('abort', abort, { once: true });
   touch();
   return {
-    signal: signal ? AbortSignal.any([signal, idle.signal]) : idle.signal,
-    touch,
+    signal: controller.signal,
     end: () => {
       clearTimeout(timer);
+      signal?.removeEventListener('abort', abort);
+    },
+    /**
+     * The chunks of an answer. The signal alone is not enough, because `fetch`
+     * can lose it to the garbage collection once it has returned the answer.
+     */
+    async *read(response: Response): AsyncGenerator<Uint8Array, void> {
+      const reader = (
+        response.body as ReadableStream<Uint8Array> | null
+      )?.getReader();
+      if (!reader) return;
+      const cancel = () => void reader.cancel().catch(() => {});
+      controller.signal.addEventListener('abort', cancel, { once: true });
+      try {
+        for (;;) {
+          controller.signal.throwIfAborted();
+          const { done, value } = await reader.read();
+          controller.signal.throwIfAborted();
+          if (done) return;
+          touch();
+          yield value;
+        }
+      } finally {
+        cancel();
+      }
     },
   };
 }
@@ -122,9 +151,7 @@ export async function send(
     const chunks: Uint8Array[] = [];
     let length = 0;
     // Leaving the loop cancels the rest of the answer.
-    for await (const chunk of (response.body ??
-      []) as AsyncIterable<Uint8Array>) {
-      limit.touch();
+    for await (const chunk of limit.read(response)) {
       length += chunk.length;
       if (length > maxBytes) {
         throw new ServiceError(response.status, 'unexpected-answer');
@@ -165,7 +192,9 @@ export class DeviceClient {
   readonly #key: KeyObject;
   readonly #fetch: Fetch;
   readonly #onAuthenticated: () => void;
+  /** One for all requests, also while it is on its way. */
   #token: Promise<string> | null = null;
+  #isAuthenticating = false;
   #authentication = new AbortController();
 
   constructor(
@@ -183,6 +212,8 @@ export class DeviceClient {
 
   /** Gives up an authentication that waits on an old connection. */
   reset(): void {
+    // A request that follows must not wait for the one that ends here.
+    if (this.#isAuthenticating) this.#token = null;
     this.#authentication.abort();
     this.#authentication = new AbortController();
   }
@@ -201,7 +232,7 @@ export class DeviceClient {
     { headers, ...options }: RequestOptions = {},
   ): Promise<Answer> {
     for (let isRepeated = false; ; isRepeated = true) {
-      const token = (this.#token ??= this.#authenticate());
+      const token = (this.#token ??= this.#newToken());
       let accessToken: string;
       try {
         accessToken = await token;
@@ -227,8 +258,17 @@ export class DeviceClient {
   }
 
   /** Shared by simultaneous requests, so it has no signal of one of them. */
-  async #authenticate(): Promise<string> {
-    const { signal } = this.#authentication;
+  #newToken(): Promise<string> {
+    const authentication = this.#authentication;
+    this.#isAuthenticating = true;
+    return this.#authenticate(authentication.signal).finally(() => {
+      if (this.#authentication === authentication) {
+        this.#isAuthenticating = false;
+      }
+    });
+  }
+
+  async #authenticate(signal: AbortSignal): Promise<string> {
     const post = (route: string, body: object) =>
       send(this.service, 'POST', route, { body, signal, fetch: this.#fetch });
     const bindingId = this.#bindingId;

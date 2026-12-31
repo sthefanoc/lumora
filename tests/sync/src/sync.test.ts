@@ -382,12 +382,15 @@ describe('T06: transfers', () => {
     network.connect();
     player.networkReturns();
     await until(() => player.has('activated', { generation: 2 }));
-    const [request, ...others] = network.to(FILES);
-    expect(others).toEqual([]);
-    expect(request?.headers.range).toMatch(/^bytes=\d+-$/);
-    expect(request?.headers['if-range']).toMatch(/^"/);
-    // The answer is the whole new object, so no old byte is left.
-    expect(request?.status).toBe(200);
+    const requests = network.to(FILES);
+    expect(requests[0]?.headers.range).toMatch(/^bytes=\d+-$/);
+    expect(requests[0]?.headers['if-range']).toMatch(/^"/);
+    // The answer that counts is the whole new object, so no old byte is left.
+    // A storage without If-Range first answers with a part of the new version.
+    expect(requests.at(-1)).toMatchObject({
+      status: 200,
+      sentBytes: file.bytes.length,
+    });
     expect(player.has('sync-failed', { code: 'corrupt-asset' })).toBe(false);
   }, 60_000);
 
@@ -425,20 +428,20 @@ describe('T06: transfers', () => {
 
   it('keeps the received part when a newer manifest arrives', async () => {
     const { player, screenId } = await pairedPlayer();
-    const file = await addFile(6 * MEGABYTE);
+    const file = await addFile(20 * MEGABYTE);
     await publishFile(file.id, screenId);
     network.fault = ({ path }) =>
       path.startsWith(FILES) ? { bytesPerSecond: 2 * MEGABYTE } : undefined;
     player.networkReturns();
-    await until(() => (network.to(FILES)[0]?.sentBytes ?? 0) > 2 * MEGABYTE);
+    await until(() => (network.to(FILES)[0]?.sentBytes ?? 0) > MEGABYTE);
 
     // The poll does not wait for the download.
     await publishNotice(screenId, { title: 'Second' });
     network.exchanges.length = 0;
+    network.fault = () => undefined;
     player.networkReturns();
     await until(() => player.has('manifest-accepted', { generation: 3 }));
-    network.fault = () => undefined;
-    await until(() => titleOf(player) === 'Second');
+    await until(() => player.has('activated', { generation: 3 }));
     expect(player.has('activated', { generation: 2 })).toBe(false);
     const resumed = network.to(FILES).filter(({ status }) => status !== null);
     expect(resumed.length).toBeGreaterThan(0);
@@ -607,7 +610,7 @@ describe('T06: manifests that must not activate', () => {
       // It also still follows the service.
       await publishNotice(screenId, { title: 'Later' });
       player.networkReturns();
-      await until(() => titleOf(player) === 'Later');
+      await until(() => player.has('activated', { generation: 3 }));
     },
     60_000,
   );
@@ -631,11 +634,14 @@ describe('revocation', () => {
       reason: 'lost',
     });
     // The heartbeat learns it while the download goes on.
+    const [received] = network.to(FILES) as [Exchange];
     network.exchanges.length = 0;
     player.networkReturns();
     await until(() => player.has('content-removed'));
     await until(() => player.state?.mode === 'slate');
     expect(player.files()).toEqual([]);
+    // The download ended in the middle.
+    expect(received.sentBytes).toBeLessThan(file.bytes.length / 2);
     const requests = network.exchanges.length;
     const seen = player.states.length;
     await until(() => player.states.length >= seen + 3);

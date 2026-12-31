@@ -341,6 +341,33 @@ it('only treats a signed token refusal with binding_revoked as revocation', asyn
   expect(existsSync(join(directory, 'agent.db'))).toBe(false);
 });
 
+it('starts a new authentication when the network returns during one', async () => {
+  const identity = await paired(temporaryDirectory());
+  const fetch = vi
+    .fn<Fetch>()
+    // The old connection never answers.
+    .mockImplementationOnce(
+      (_, init) =>
+        new Promise((_resolve, reject) => {
+          init!.signal!.addEventListener('abort', () => {
+            reject(new DOMException('Aborted', 'AbortError'));
+          });
+        }),
+    )
+    .mockResolvedValueOnce(json(challenge))
+    .mockResolvedValueOnce(json({ accessToken: 'test' }))
+    .mockResolvedValueOnce(json({ ok: true }));
+  const client = new DeviceClient(service, identity, () => {}, fetch);
+  const waiting = expect(
+    client.request('GET', '/device/manifest'),
+  ).rejects.toThrow('Aborted');
+  client.reset();
+  await expect(
+    client.request('GET', '/device/manifest'),
+  ).resolves.toMatchObject({ status: 200 });
+  await waiting;
+});
+
 it('backs off and wakes on the first new route', async () => {
   vi.useFakeTimers();
   onTestFinished(() => {
