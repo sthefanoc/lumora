@@ -71,12 +71,16 @@ test('media, campaign approval, logo and publishing', async ({
   await file.setInputFiles({
     name: 'bakery.png',
     mimeType: 'image/png',
-    buffer: await pattern(page, 1080, 1200),
+    // The size of the media region. Another one would be resampled, which
+    // Chromium does not do equally in every tile.
+    buffer: await pattern(page, 1080, 864),
   });
   await upload.click();
-  await expect(page.getByText(t('media.state.ready'))).toHaveCount(1);
   await expect(
-    page.getByRole('listitem').filter({ hasText: '1080 × 1200' }),
+    page.locator('.badge', { hasText: t('media.state.ready') }),
+  ).toHaveCount(1);
+  await expect(
+    page.getByRole('listitem').filter({ hasText: '1080 × 864' }),
   ).toBeVisible();
   for (const [name, mimeType, buffer] of [
     ['logo.png', 'image/png', await pattern(page, 600, 200)],
@@ -87,7 +91,9 @@ test('media, campaign approval, logo and publishing', async ({
     await upload.click();
     await expect(page.getByText(t('media.uploaded'))).toBeVisible();
   }
-  await expect(page.getByText(t('media.state.ready'))).toHaveCount(3, {
+  await expect(
+    page.locator('.badge', { hasText: t('media.state.ready') }),
+  ).toHaveCount(3, {
     timeout: 60_000,
   });
 
@@ -105,6 +111,17 @@ test('media, campaign approval, logo and publishing', async ({
   // A first campaign is rejected.
   await page.getByRole('link', { name: t('nav.campaigns') }).click();
   await page.getByRole('link', { name: t('campaign.new') }).click();
+  // Without a campaign the screen shows the logo, here and on the player.
+  await expect(page.locator('.preview-canvas .branding img')).toBeVisible();
+  const preview = page.getByLabel(t('preview.time'));
+  const venueZone = 'America/Sao_Paulo';
+  await device.synchronize(({ branding }) => branding.logoDigest !== null);
+  await expectPreviewMatchesPlayer(
+    page,
+    browser,
+    device,
+    await readTimeField(preview, venueZone),
+  );
   await page.getByLabel(t('campaign.name')).fill('Bakery');
   await page
     .getByRole('radio', { name: /^Image from/ })
@@ -128,7 +145,7 @@ test('media, campaign approval, logo and publishing', async ({
 
   // A new version needs a new decision, and this one is approved.
   await fillTime(ends, Date.now() + 5 * day, browserZone);
-  await expect(page.locator('.preview-canvas img')).toHaveCount(2);
+  await expect(page.locator('.preview-canvas .picture img')).toBeVisible();
   await page.getByRole('button', { name: t('campaign.save') }).click();
   await expect(page.getByText(t('approval.pending'))).toBeVisible();
   await page
@@ -139,15 +156,13 @@ test('media, campaign approval, logo and publishing', async ({
     .getByRole('button', { name: t('approval.approve') })
     .click();
   await expect(page.getByText(t('campaign.approved'))).toBeVisible();
-  const instant = await readTimeField(
-    page.getByLabel(t('preview.time')),
-    'America/Sao_Paulo',
-  );
   const campaignUrl = page.url();
 
   // Publishes it. The player shows the same picture and logo.
   await page.getByRole('button', { name: t('notice.continue') }).click();
-  await page.getByLabel(t('publish.venue')).selectOption('Campaign venue');
+  await page
+    .getByLabel(t('publish.venue'), { exact: true })
+    .selectOption('Campaign venue');
   await page.getByLabel('Lobby').check();
   await page.getByRole('button', { name: t('publish.review') }).click();
   await page
@@ -166,8 +181,13 @@ test('media, campaign approval, logo and publishing', async ({
     .waitFor();
   const again = page.locator('.plain main button');
   if (await again.isVisible()) await again.click();
-  await expect(page.locator('.preview-canvas img')).toHaveCount(2);
-  await expectPreviewMatchesPlayer(page, browser, device, instant);
+  await expect(page.locator('.preview-canvas .picture img')).toBeVisible();
+  await expectPreviewMatchesPlayer(
+    page,
+    browser,
+    device,
+    await readTimeField(preview, venueZone),
+  );
 
   // Removes the logo again.
   await page.getByRole('link', { name: t('nav.venues') }).click();

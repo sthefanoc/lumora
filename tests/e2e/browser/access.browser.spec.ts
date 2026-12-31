@@ -182,7 +182,9 @@ test('pairing, replay of a code and revocation', async ({ page }) => {
 
   await page.getByRole('button', { name: t('revoke.action') }).click();
   await page.getByLabel(t('revoke.compromised')).check();
-  await page.getByRole('button', { name: t('revoke.confirm') }).click();
+  await page
+    .getByRole('button', { name: t('revoke.confirm'), exact: true })
+    .click();
   await expect(page.getByText(t('pairing.noDevice'))).toBeVisible();
   await expect(device.heartbeat(null)).rejects.toThrow('binding_revoked');
 

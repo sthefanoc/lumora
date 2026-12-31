@@ -140,7 +140,7 @@ export default {
     'The storage is not available. Try again shortly.',
   'field.required': 'Fill in this field.',
   'field.invalid_value': 'This value is not valid.',
-  'field.too_short': 'The value is too short or too small.',
+  'field.too_short': 'Fill in this field or use a larger value.',
   'field.too_long': 'The value is too long or too large.',
   'field.unknown_field': 'This field is not accepted.',
   'field.duplicate_value': 'A value appears more than once.',
@@ -194,7 +194,7 @@ export default {
     'Settings saved. Screens receive the changes at their next synchronization.',
   'venue.name': 'Venue name',
   'venue.brandingName': 'Name shown on screens',
-  'venue.brandingHint': 'Appears at the top when there is no logo.',
+  'venue.brandingHint': 'Appears at the top of the screens.',
   'venue.timeZone': 'Time zone',
   'venue.timeZoneHint':
     'Applies to the clock on screens, the operating hours and publications.',
@@ -213,7 +213,8 @@ export default {
   'venue.addInterval': 'Add period',
   'venue.removeInterval': 'Remove period {count}',
   'venue.logo': 'Logo',
-  'venue.logoHint': 'Choose an image from the media library.',
+  'venue.logoHint':
+    'Appears while no campaign is running. Choose an image from the media library.',
   'venue.logoNone': 'No logo',
   'venue.logoUpload': 'Upload an image on the media page',
   'venue.zoneChange':

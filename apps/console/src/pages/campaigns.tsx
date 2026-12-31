@@ -229,11 +229,11 @@ function CampaignEditor({
   const decide = (choice: 'approve' | 'reject') =>
     void decision.run(async () => {
       if (!campaign) return;
-      const decided = await api.post<Campaign>(
+      const { revision } = await api.post<Pick<Campaign, 'revision'>>(
         `/campaigns/${campaign.id}/${choice}`,
         { body: { revisionId: campaign.revision.id } },
       );
-      setCampaign(decided);
+      setCampaign({ ...campaign, revision });
       setMessage(choice === 'approve' ? 'approved' : 'rejected');
       setDeciding(null);
     });

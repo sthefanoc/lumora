@@ -2,6 +2,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { createTenant } from '../src/client.ts';
 import { card, textsIn } from '../src/console.ts';
 import { SimulatedDevice } from '../src/device.ts';
+import { CONSOLE_URL } from '../src/stack.ts';
 
 // The core journey with the keyboard alone: this file never clicks, fills or
 // focuses anything by script. Every stop must show where the focus is.
@@ -21,6 +22,8 @@ async function tabTo(page: Page, target: Locator): Promise<void> {
 
 /** The focused element, or the label that stands for it, has an outline. */
 async function expectVisibleFocus(page: Page): Promise<void> {
+  // The page of the identity provider is not part of the console.
+  if (!page.url().startsWith(CONSOLE_URL)) return;
   const outlines = await page.evaluate(() => {
     const element = document.activeElement!;
     return [element, element.nextElementSibling].map((candidate) => {
@@ -57,16 +60,18 @@ test('sets up a venue, publishes, corrects and withdraws', async ({ page }) => {
   await page.keyboard.press('Space');
   await press(page, 'keyboard-administrator');
 
-  // The first stop of a page leads past the navigation.
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText(
-    t('nav.venues'),
-  );
-  await page.reload();
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText(
-    t('nav.venues'),
-  );
-  await page.keyboard.press('Tab');
-  await expect(page.getByRole('link', { name: t('nav.skip') })).toBeFocused();
+  // A view starts at its heading, which is after the navigation. The skip link
+  // helps whoever goes back to the top.
+  const heading = page.getByRole('heading', { level: 1 });
+  await expect(heading).toHaveText(t('nav.venues'));
+  await expect(heading).toBeFocused();
+  const skip = page.getByRole('link', { name: t('nav.skip') });
+  for (let step = 0; step < 15; step += 1) {
+    if (await skip.evaluate((link) => link === document.activeElement)) break;
+    await page.keyboard.press('Shift+Tab');
+  }
+  await expect(skip).toBeFocused();
+  await expect(skip).toBeInViewport();
   await page.keyboard.press('Enter');
   await expect(page.getByRole('main')).toBeFocused();
 
@@ -76,7 +81,7 @@ test('sets up a venue, publishes, corrects and withdraws', async ({ page }) => {
   await expect(page.getByRole('alert')).toBeVisible();
   await expect(page.getByLabel(t('venue.name'))).toBeFocused();
   await expect(page.getByLabel(t('venue.name'))).toHaveAccessibleDescription(
-    new RegExp(t('field.required')),
+    new RegExp(t('field.too_short')),
   );
   await page.keyboard.type('Keyboard venue');
   await type(page, t('venue.brandingName'), 'Keyboard');
@@ -133,9 +138,7 @@ test('sets up a venue, publishes, corrects and withdraws', async ({ page }) => {
   await type(page, t('notice.body'), 'Written without a mouse.');
   const ends = page.getByLabel(t('time.ends'));
   await tabTo(page, ends);
-  await page.keyboard.type('01012099');
-  await page.keyboard.press('Tab');
-  await page.keyboard.type('1000AM');
+  await page.keyboard.type('010120991000AM');
   await expect(ends).toHaveValue('2099-01-01T10:00');
   await press(page, t('notice.continue'));
   await tabTo(page, page.getByLabel('Lobby'));

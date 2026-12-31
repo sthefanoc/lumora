@@ -144,7 +144,7 @@ export default {
     'Le stockage n’est pas disponible. Réessayez dans un instant.',
   'field.required': 'Remplissez ce champ.',
   'field.invalid_value': 'Cette valeur n’est pas valable.',
-  'field.too_short': 'La valeur est trop courte ou trop petite.',
+  'field.too_short': 'Remplissez ce champ ou utilisez une valeur plus grande.',
   'field.too_long': 'La valeur est trop longue ou trop grande.',
   'field.unknown_field': 'Ce champ n’est pas accepté.',
   'field.duplicate_value': 'Une valeur apparaît plusieurs fois.',
@@ -199,7 +199,7 @@ export default {
     'Paramètres enregistrés. Les écrans reçoivent les changements à leur prochaine synchronisation.',
   'venue.name': 'Nom du site',
   'venue.brandingName': 'Nom affiché sur les écrans',
-  'venue.brandingHint': 'Apparaît en haut lorsqu’il n’y a pas de logo.',
+  'venue.brandingHint': 'Apparaît en haut des écrans.',
   'venue.timeZone': 'Fuseau horaire',
   'venue.timeZoneHint':
     'S’applique à l’horloge des écrans, aux heures d’ouverture et aux publications.',
@@ -218,7 +218,8 @@ export default {
   'venue.addInterval': 'Ajouter une période',
   'venue.removeInterval': 'Retirer la période {count}',
   'venue.logo': 'Logo',
-  'venue.logoHint': 'Choisissez une image de la médiathèque.',
+  'venue.logoHint':
+    'Apparaît lorsqu’aucune campagne n’est diffusée. Choisissez une image de la médiathèque.',
   'venue.logoNone': 'Aucun logo',
   'venue.logoUpload': 'Envoyer une image sur la page des médias',
   'venue.zoneChange':

@@ -143,7 +143,7 @@ export default {
     'O armazenamento não está disponível. Tente novamente em instantes.',
   'field.required': 'Preencha este campo.',
   'field.invalid_value': 'Este valor não é válido.',
-  'field.too_short': 'O valor é curto ou pequeno demais.',
+  'field.too_short': 'Preencha este campo ou use um valor maior.',
   'field.too_long': 'O valor é longo ou grande demais.',
   'field.unknown_field': 'Este campo não é aceito.',
   'field.duplicate_value': 'Um valor aparece mais de uma vez.',
@@ -197,7 +197,7 @@ export default {
     'Configurações salvas. As telas recebem as mudanças na próxima sincronização.',
   'venue.name': 'Nome do local',
   'venue.brandingName': 'Nome exibido nas telas',
-  'venue.brandingHint': 'Aparece no topo quando não há logotipo.',
+  'venue.brandingHint': 'Aparece no topo das telas.',
   'venue.timeZone': 'Fuso horário',
   'venue.timeZoneHint':
     'Vale para o relógio das telas, os horários de funcionamento e as publicações.',
@@ -216,7 +216,8 @@ export default {
   'venue.addInterval': 'Adicionar período',
   'venue.removeInterval': 'Remover período {count}',
   'venue.logo': 'Logotipo',
-  'venue.logoHint': 'Escolha uma imagem da biblioteca de mídia.',
+  'venue.logoHint':
+    'Aparece quando nenhuma campanha está em exibição. Escolha uma imagem da biblioteca de mídia.',
   'venue.logoNone': 'Sem logotipo',
   'venue.logoUpload': 'Enviar uma imagem na página de mídia',
   'venue.zoneChange':

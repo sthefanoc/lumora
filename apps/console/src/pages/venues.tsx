@@ -1,7 +1,7 @@
 import { localeSchema, type Locale } from '@lumora/contracts';
 import { useEffect, useState, type ReactNode } from 'react';
 import type { Asset, Publication, Venue } from '../api/types.ts';
-import { currentPublications, titleOf } from '../data.ts';
+import { currentPublications, newestFirst, titleOf } from '../data.ts';
 import { LANGUAGES, useLanguage } from '../language.tsx';
 import { useOrganization } from '../organization.tsx';
 import { Link, useRouter } from '../router.tsx';
@@ -489,8 +489,9 @@ function LogoField({
   }, [api]);
 
   const images = new Map<string, Asset>();
-  for (const asset of assets) {
+  for (const asset of newestFirst(assets)) {
     if (asset.digest === null || asset.mimeType === 'video/mp4') continue;
+    if (images.has(asset.digest)) continue;
     if (asset.publishable || asset.digest === value) {
       images.set(asset.digest, asset);
     }

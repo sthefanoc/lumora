@@ -42,7 +42,7 @@ test('local times that happen twice or never', async ({ page }) => {
 
   await starts.fill('2027-03-14T03:30');
   const choice = page.getByRole('group', { name: t('time.repeated') });
-  await choice.getByLabel(t('time.second', { offset: 'EST' })).check();
+  await choice.getByLabel(t('time.second', { offset: 'UTC−05:00' })).check();
   await save.click();
   await expect(page.locator('.message.success')).toBeVisible();
   const noticeId = page.url().split('/').at(-1);
@@ -56,7 +56,7 @@ test('local times that happen twice or never', async ({ page }) => {
     endsAt: '2027-11-07T06:30:00.000Z',
   });
 
-  await choice.getByLabel(t('time.first', { offset: 'EDT' })).check();
+  await choice.getByLabel(t('time.first', { offset: 'UTC−04:00' })).check();
   await save.click();
   await expect
     .poll(async () => (await saved()).revision.endsAt)
@@ -97,17 +97,14 @@ test('review shows conflicts, offline screens and a changed group', async ({
     id: string;
     version: number;
   }>('POST', `/venues/${id}/groups`, { name: 'Some', screenIds: [lobby] });
-  const draft = await tenant.editor.json<{ id: string }>(
-    'POST',
-    `/venues/${id}/notices`,
-    {
-      title: 'For the group',
-      body: 'Text',
-      priority: 'normal',
-      startsAt: new Date().toISOString(),
-      endsAt: new Date(Date.now() + 3_600_000).toISOString(),
-    },
-  );
+  const draft = await tenant.editor.json<{ id: string }>('POST', '/notices', {
+    venueId: id,
+    title: 'For the group',
+    body: 'Text',
+    priority: 'normal',
+    startsAt: new Date().toISOString(),
+    endsAt: new Date(Date.now() + 3_600_000).toISOString(),
+  });
   await signInAs(page, 'time-editor', {
     path: `/organizations/${tenant.id}/notices/${draft.id}/publish`,
   });

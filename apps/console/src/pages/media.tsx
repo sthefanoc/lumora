@@ -265,10 +265,7 @@ export function MediaFacts({ asset }: { asset: Asset }) {
   return (
     <Facts
       items={[
-        [
-          t('media.size'),
-          width && height ? `${number(width)} × ${number(height)}` : null,
-        ],
+        [t('media.size'), width && height ? `${width} × ${height}` : null],
         [
           t('media.duration'),
           mimeType === 'video/mp4' && durationMs

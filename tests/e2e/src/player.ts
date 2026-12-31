@@ -1,4 +1,9 @@
-import { expect, type Browser, type Page } from '@playwright/test';
+import {
+  expect,
+  type Browser,
+  type BrowserContext,
+  type Page,
+} from '@playwright/test';
 import { FakeAgent } from '../../../apps/renderer/browser/fake-agent.ts';
 import type { SimulatedDevice } from './device.ts';
 
@@ -11,6 +16,38 @@ const structureOf = (page: Page) =>
     }
     return copy.outerHTML;
   });
+
+/** The largest difference of any color channel of any pixel. */
+async function largestDifference(
+  context: BrowserContext,
+  ...pictures: [Buffer, Buffer]
+): Promise<number> {
+  const [first, second] = pictures;
+  if (first.equals(second)) return 0;
+  const page = await context.newPage();
+  return page.evaluate(
+    async (encoded) => {
+      const [a, b] = await Promise.all(
+        encoded.map(async (data) => {
+          const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+          const bitmap = await createImageBitmap(new Blob([bytes]));
+          const { width, height } = bitmap;
+          const canvas = new OffscreenCanvas(width, height);
+          const context2d = canvas.getContext('2d')!;
+          context2d.drawImage(bitmap, 0, 0);
+          return context2d.getImageData(0, 0, width, height).data;
+        }),
+      );
+      if (a!.length !== b!.length) return 255;
+      return a!.reduce(
+        (largest, value, index) =>
+          Math.max(largest, Math.abs(value - b![index]!)),
+        0,
+      );
+    },
+    [first.toString('base64'), second.toString('base64')],
+  );
+}
 
 /**
  * Compares the preview with the built renderer of the player. The renderer
@@ -61,7 +98,11 @@ export async function expectPreviewMatchesPlayer(
       page.locator('.preview-canvas').screenshot(),
       player.screenshot(),
     ]);
-    expect(preview.equals(screen), 'The pictures differ').toBe(true);
+    // Scaled pictures can round differently by one step in single pixels.
+    expect(
+      await largestDifference(context, preview, screen),
+      'Largest difference of a color channel, of 255',
+    ).toBeLessThanOrEqual(2);
   } finally {
     await setWidth('');
     await page.setViewportSize(viewport);
