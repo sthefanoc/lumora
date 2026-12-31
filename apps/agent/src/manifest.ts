@@ -12,6 +12,14 @@ import {
 } from '@lumora/contracts';
 import { Rejection } from './rejection.ts';
 
+const HEADER_MAX_LENGTH = 1_024;
+const PAYLOAD_MAX_LENGTH = Math.ceil((MANIFEST_MAX_BYTES * 4) / 3);
+/** 64 bytes. */
+const SIGNATURE_MAX_LENGTH = 86;
+/** Largest envelope, all in base64url. */
+export const ENVELOPE_MAX_LENGTH =
+  HEADER_MAX_LENGTH + PAYLOAD_MAX_LENGTH + SIGNATURE_MAX_LENGTH + 2;
+
 /** Verification keys pinned by the software release, by key ID. */
 export type PinnedKeys = ReadonlyMap<string, KeyObject>;
 
@@ -45,17 +53,21 @@ export function verifyManifest(
   jws: string,
   { keys, bindingId }: { keys: PinnedKeys; bindingId: string },
 ): VerifiedManifest {
-  // Base64url adds a third, and the header and signature are short.
-  if (jws.length > MANIFEST_MAX_BYTES * 1.5) {
-    throw new Rejection('malformed', 'The envelope is too large');
-  }
-  const parts = jws.split('.');
-  const [header, payload, signature] = parts.map(decode);
-  if (parts.length !== 3 || !header || !payload || !signature) {
+  // Anyone between the player and the service can send this. Decoding stops the
+  // display states, so the size and the number of parts are limited before it.
+  const parts = jws.split('.', 4);
+  const [head = '', body = '', tail = ''] = parts;
+  if (
+    parts.length !== 3 ||
+    head.length > HEADER_MAX_LENGTH ||
+    body.length > PAYLOAD_MAX_LENGTH ||
+    tail.length > SIGNATURE_MAX_LENGTH
+  ) {
     throw new Rejection('malformed', 'Expected a compact JWS');
   }
-  if (payload.length > MANIFEST_MAX_BYTES) {
-    throw new Rejection('malformed', 'The payload exceeds 1 MiB');
+  const [header, payload, signature] = [head, body, tail].map(decode);
+  if (!header || !payload || !signature) {
+    throw new Rejection('malformed', 'Expected canonical base64url');
   }
 
   const parsedHeader = manifestHeaderSchema.safeParse(parseJson(header));

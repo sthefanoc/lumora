@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { localeSchema, MANIFEST_MAX_BYTES } from '@lumora/contracts';
-import { pinKeys, verifyManifest } from './manifest.ts';
+import { ENVELOPE_MAX_LENGTH, pinKeys, verifyManifest } from './manifest.ts';
 import {
   BINDING,
   fixtureJws,
@@ -11,8 +11,9 @@ import {
 } from './testing/support.ts';
 
 const header = { alg: 'EdDSA', kid: 'test', typ: 'lumora-manifest+jws' };
+const keys = pinKeys([testKey, fixtureKey]);
 const verify = (jws: string, bindingId = BINDING) =>
-  verifyManifest(jws, { keys: pinKeys([testKey, fixtureKey]), bindingId });
+  verifyManifest(jws, { keys, bindingId });
 
 describe('verifyManifest', () => {
   it.each(localeSchema.options)('accepts the signed %s fixture', (locale) => {
@@ -53,6 +54,40 @@ describe('verifyManifest', () => {
   ])('rejects %s as malformed', (_, jws) => {
     expect(() => verify(jws)).toThrow(
       expect.objectContaining({ code: 'malformed' }),
+    );
+  });
+
+  // Decoding 1.5 MB in small parts stopped the display states for 0.5 s.
+  it.each([
+    ['only dots', '.'.repeat(ENVELOPE_MAX_LENGTH)],
+    ['many short parts', 'AAAA.'.repeat(ENVELOPE_MAX_LENGTH / 5)],
+    ['a long header', `${'A'.repeat(MANIFEST_MAX_BYTES)}.${payload}.AAAA`],
+    ['a long signature', `${head}.${payload}.${'A'.repeat(88)}`],
+    ['no parts', 'A'.repeat(ENVELOPE_MAX_LENGTH)],
+    ['more than the limit', 'A'.repeat(ENVELOPE_MAX_LENGTH + 1)],
+  ])('refuses %s without decoding it', (_, jws) => {
+    const decode = vi.spyOn(Buffer, 'from');
+    let error: unknown;
+    try {
+      verify(jws);
+    } catch (caught) {
+      error = caught;
+    }
+    const calls = decode.mock.calls.length;
+    decode.mockRestore();
+    expect(error).toMatchObject({ code: 'malformed' });
+    expect(calls).toBe(0);
+  });
+
+  it('accepts a payload of exactly the largest size', () => {
+    const size = Buffer.byteLength(JSON.stringify(fixturePayload()));
+    // JSON may end in white space.
+    const text = JSON.stringify(fixturePayload()).padEnd(
+      MANIFEST_MAX_BYTES - size + JSON.stringify(fixturePayload()).length,
+    );
+    expect(Buffer.byteLength(text)).toBe(MANIFEST_MAX_BYTES);
+    expect(verify(signManifest(Buffer.from(text))).payload).toEqual(
+      fixturePayload(),
     );
   });
 

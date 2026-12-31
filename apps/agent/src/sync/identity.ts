@@ -6,6 +6,7 @@ import {
 } from 'node:crypto';
 import {
   closeSync,
+  existsSync,
   fsyncSync,
   mkdirSync,
   openSync,
@@ -25,7 +26,7 @@ import { send, type Fetch, type Service } from './client.ts';
 
 /**
  * The key pair of this device and the binding that the service gave it. It is
- * outside the database, so a wipe can remove everything else first.
+ * outside the database, so that a revocation can remove it first.
  */
 const identitySchema = z.strictObject({
   bindingId: z.uuid(),
@@ -34,9 +35,8 @@ const identitySchema = z.strictObject({
   /**
    * - `claimed`: an administrator has not confirmed the fingerprint yet.
    * - `current`: the service gave out an access token.
-   * - `revoked`: the content must go before the device can be paired again.
    */
-  state: z.enum(['claimed', 'current', 'revoked']),
+  state: z.enum(['claimed', 'current']),
 });
 
 export type Identity = z.infer<typeof identitySchema>;
@@ -89,19 +89,35 @@ const CONTENT = [
 ];
 
 /**
- * Removes schedule, media, queued events and at last the identity. The mark
- * comes first, so a wipe that was interrupted continues at the next start.
+ * Forgets a revoked binding. A device without an identity never plays, so this
+ * comes before everything else. It is a removal and not a mark, because a full
+ * disk refuses every mark.
  */
-export function wipe(directory: string, identity: Identity): void {
-  if (identity.state !== 'revoked') {
-    writeIdentity(directory, { ...identity, state: 'revoked' });
-  }
-  for (const name of CONTENT) {
-    rmSync(join(directory, name), { recursive: true, force: true });
-  }
+export function removeIdentity(directory: string): void {
+  rmSync(pathOf(directory), { force: true });
   syncDirectory(directory);
-  rmSync(pathOf(directory));
+}
+
+/**
+ * Removes schedule, media and queued events that no identity owns, for example
+ * after a removal that was interrupted. Returns whether there were any.
+ */
+export function removeContent(directory: string): boolean {
+  const names = CONTENT.filter((name) => existsSync(join(directory, name)));
+  if (names.length === 0) return false;
+  // One that cannot be removed must not keep the others.
+  const errors: unknown[] = [];
+  // It can hold the key, if the last write of the identity was interrupted.
+  for (const name of ['identity.json.new', ...names]) {
+    try {
+      rmSync(join(directory, name), { recursive: true, force: true });
+    } catch (error) {
+      errors.push(error);
+    }
+  }
+  if (errors.length > 0) throw errors[0];
   syncDirectory(directory);
+  return true;
 }
 
 function syncDirectory(directory: string): void {
@@ -143,12 +159,14 @@ export async function pair(
 ): Promise<Pairing> {
   mkdirSync(directory, { recursive: true });
   const existing = readIdentity(directory);
-  if (existing && existing.state !== 'claimed') {
+  if (existing?.state === 'current') {
     throw new Rejection(
       'already-paired',
       'The binding of this device must be revoked first',
     );
   }
+  // The agent may not have run since the revocation.
+  if (!existing) removeContent(directory);
   const { privateKey, publicKey } = generateKeyPairSync('ed25519');
   const raw = rawPublicKey(publicKey);
   const answer = await send(service, 'POST', '/devices/claim', {

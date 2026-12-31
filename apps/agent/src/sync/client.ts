@@ -18,6 +18,11 @@ export type Fetch = typeof globalThis.fetch;
 
 /** A connection without data for this long is given up. */
 export const IDLE_TIMEOUT_MS = 20_000;
+/** For a request and its whole answer, except media and manifests. */
+export const TOTAL_TIMEOUT_MS = 60_000;
+/** A file continues where it stopped, so a slow contact is not lost. */
+export const PROGRESS_WINDOW_MS = 60_000;
+export const MIN_PROGRESS_BYTES = 64 * 1024;
 export const MAX_WAIT_MS = 5 * 60 * 1_000;
 /** Larger than any answer except a manifest. */
 const MAX_JSON_BYTES = 256 * 1024;
@@ -48,6 +53,7 @@ export interface RequestOptions {
   body?: object;
   signal?: AbortSignal;
   maxBytes?: number;
+  totalMs?: number;
   fetch?: Fetch;
 }
 
@@ -71,16 +77,32 @@ export class Answer {
   }
 }
 
-/** Ends a request when its caller does, or when no data arrives any more. */
-export function idleLimit(signal?: AbortSignal) {
+/**
+ * Ends a request when its caller does, or when it is too slow. Bytes that only
+ * trickle must not occupy a task, because a healthy service or a revocation
+ * would stay unnoticed.
+ *
+ * @param totalMs Time for the whole request. Without it, as for media, each
+ * minute must bring `MIN_PROGRESS_BYTES`.
+ */
+export function limitRequest(signal?: AbortSignal, totalMs?: number) {
   const controller = new AbortController();
+  const giveUp = (reason: string) => () => {
+    controller.abort(new DOMException(reason, 'TimeoutError'));
+  };
+  let received = 0;
   let timer: NodeJS.Timeout;
   const touch = () => {
     clearTimeout(timer);
-    timer = setTimeout(() => {
-      controller.abort(new DOMException('No data', 'TimeoutError'));
-    }, IDLE_TIMEOUT_MS);
+    timer = setTimeout(giveUp('No data'), IDLE_TIMEOUT_MS);
   };
+  const progress =
+    totalMs === undefined
+      ? setInterval(() => {
+          if (received < MIN_PROGRESS_BYTES) giveUp('Too slow')();
+          received = 0;
+        }, PROGRESS_WINDOW_MS)
+      : setTimeout(giveUp('Too slow'), totalMs);
   const abort = () => {
     controller.abort(signal?.reason);
   };
@@ -91,6 +113,7 @@ export function idleLimit(signal?: AbortSignal) {
     signal: controller.signal,
     end: () => {
       clearTimeout(timer);
+      clearInterval(progress);
       signal?.removeEventListener('abort', abort);
     },
     /**
@@ -110,6 +133,7 @@ export function idleLimit(signal?: AbortSignal) {
           const { done, value } = await reader.read();
           controller.signal.throwIfAborted();
           if (done) return;
+          received += value.length;
           touch();
           yield value;
         }
@@ -133,10 +157,11 @@ export async function send(
     body,
     signal,
     maxBytes = MAX_JSON_BYTES,
+    totalMs = TOTAL_TIMEOUT_MS,
     fetch = globalThis.fetch,
   }: RequestOptions = {},
 ): Promise<Answer> {
-  const limit = idleLimit(signal);
+  const limit = limitRequest(signal, totalMs);
   try {
     const response = await fetch(`${url}/v1${route}`, {
       method,

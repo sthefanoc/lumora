@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import type { Asset } from '@lumora/contracts';
 import { fileSize, listDirectory } from '../disk.ts';
 import { Rejection } from '../rejection.ts';
-import { idleLimit, ServiceError, type Fetch } from './client.ts';
+import { limitRequest, ServiceError, type Fetch } from './client.ts';
 
 /**
  * Files on their way to the media cache. A part stays over failures and
@@ -69,7 +69,7 @@ export class Downloads {
     if (offset >= byteLength) offset = 0;
 
     const url = await getUrl();
-    const limit = idleLimit(signal);
+    const limit = limitRequest(signal);
     try {
       const response = await this.#fetch(url, {
         headers: {

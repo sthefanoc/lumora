@@ -29,7 +29,8 @@ import { Store } from './store.ts';
 import type { Service } from './sync/client.ts';
 import {
   readIdentity,
-  wipe,
+  removeContent,
+  removeIdentity,
   writeIdentity,
   type Identity,
 } from './sync/identity.ts';
@@ -74,8 +75,7 @@ export function openContent(
 }
 
 function pairedBinding(directory: string): string | null {
-  const identity = readIdentity(directory);
-  return identity && identity.state !== 'revoked' ? identity.bindingId : null;
+  return readIdentity(directory)?.bindingId ?? null;
 }
 
 /** Imports a manifest without a service, also while the agent runs. */
@@ -133,7 +133,7 @@ export async function startAgent(
   let timer: NodeJS.Timeout | undefined;
   let failure: StorageCode | 'start-failed' | null = null;
   let isWaiting = false;
-  /** Known here even when the disk refuses the mark. */
+  /** Known here even when the disk refuses to remove the identity. */
   let revokedBinding: string | null = null;
   const slate = slateOnly();
   let playback: Playback = slate;
@@ -153,16 +153,12 @@ export async function startAgent(
     try {
       if (config.service) {
         identity = readIdentity(config.dataDirectory);
-        if (
-          identity &&
-          (identity.state === 'revoked' ||
-            identity.bindingId === revokedBinding)
-        ) {
-          wipe(config.dataDirectory, identity);
-          log('content-removed');
+        if (identity?.bindingId === revokedBinding) {
+          removeIdentity(config.dataDirectory);
           identity = null;
         }
         if (!identity) {
+          if (removeContent(config.dataDirectory)) log('content-removed');
           if (!isWaiting) log('not-paired');
           isWaiting = true;
           return startAfter(RETRY_MS);
@@ -286,7 +282,11 @@ export async function startAgent(
       starting = (async () => {
         await session.sync?.stop();
         if (running === session) running = null;
-        session.stop();
+        try {
+          session.stop();
+        } catch (error) {
+          log('stop-failed', { message: messageOf(error) });
+        }
         await start();
       })();
     };
@@ -324,6 +324,13 @@ export async function startAgent(
       onRevoked() {
         log('revoked');
         revokedBinding = identity.bindingId;
+        try {
+          // At once, so that a power cut cannot bring the content back.
+          if (isCurrent(identity)) removeIdentity(dataDirectory);
+        } catch (error) {
+          // Tried again before the next start.
+          log('identity-not-removed', { message: messageOf(error) });
+        }
         end();
       },
       log,

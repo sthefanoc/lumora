@@ -28,7 +28,7 @@ import {
   fingerprintOf,
   pair,
   readIdentity,
-  wipe,
+  removeContent,
   writeIdentity,
 } from './identity.ts';
 import { Loop } from './loop.ts';
@@ -335,9 +335,11 @@ it('only treats a signed token refusal with binding_revoked as revocation', asyn
     code: 'already-paired',
   });
   writeFileSync(join(directory, 'agent.db'), 'queued');
-  writeIdentity(directory, { ...identity, state: 'revoked' });
-  wipe(directory, readIdentity(directory)!);
-  expect(readIdentity(directory)).toBeNull();
+  writeFileSync(join(directory, 'identity.json.new'), 'key');
+  expect(removeContent(directory)).toBe(true);
+  expect(readIdentity(directory)).toMatchObject({ state: 'current' });
+  expect(existsSync(join(directory, 'identity.json.new'))).toBe(false);
+  expect(removeContent(directory)).toBe(false);
   expect(existsSync(join(directory, 'agent.db'))).toBe(false);
 });
 

@@ -3,7 +3,6 @@ import {
   downloadAnswerSchema,
   eventBatchAnswerSchema,
   heartbeatAnswerSchema,
-  MANIFEST_MAX_BYTES,
   MAX_BATCH,
   type Asset,
   type HeartbeatReport,
@@ -21,7 +20,7 @@ import type { ClockSource } from '../clock.ts';
 import type { Disk } from '../disk.ts';
 import type { Journal } from '../journal.ts';
 import type { Log } from '../log.ts';
-import type { VerifiedManifest } from '../manifest.ts';
+import { ENVELOPE_MAX_LENGTH, type VerifiedManifest } from '../manifest.ts';
 import type { Player } from '../player.ts';
 import { Rejection } from '../rejection.ts';
 import {
@@ -42,8 +41,8 @@ const UPLOAD_MS = 30_000;
 /** A new manifest wakes the download. */
 const IDLE_MS = 60 * 60 * 1_000;
 const SUPPORTED_SCHEMAS = [1];
-/** Base64url adds a third, and the header and signature are short. */
-const MAX_ENVELOPE_BYTES = MANIFEST_MAX_BYTES * 1.5;
+/** The largest manifest at 70 kbit/s. It cannot continue where it stopped. */
+const MANIFEST_TIMEOUT_MS = 3 * 60_000;
 
 type Task = 'poll' | 'download' | 'heartbeat' | 'events';
 
@@ -164,7 +163,8 @@ export class Sync {
     try {
       answer = await this.#client.request('GET', '/device/manifest', {
         signal,
-        maxBytes: MAX_ENVELOPE_BYTES,
+        maxBytes: ENVELOPE_MAX_LENGTH,
+        totalMs: MANIFEST_TIMEOUT_MS,
         ...(known && { headers: { 'If-None-Match': `"${known.digest}"` } }),
       });
     } catch (error) {
