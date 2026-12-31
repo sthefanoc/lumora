@@ -692,10 +692,8 @@ describe('revocation', () => {
     player.networkReturns();
     await until(() => titleOf(player) === 'Water supply');
     await player.stop();
-    const path = join(player.data, 'identity.json');
-    const identity = JSON.parse(readFileSync(path, 'utf8')) as object;
-    writeFileSync(path, JSON.stringify({ ...identity, state: 'revoked' }));
-    rmSync(join(player.data, 'agent.db'));
+    // The first step of a removal. The agent tests cover a kill at each step.
+    rmSync(join(player.data, 'identity.json'));
     network.disconnect();
     player.states.length = 0;
     await player.start();
