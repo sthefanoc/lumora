@@ -1548,9 +1548,7 @@ describe('a flood of requests by one person', () => {
       const timed = async (request: Promise<Answer>) => {
         const started = Date.now();
         const { status } = await request;
-        const elapsed = Date.now() - started;
-        if (process.env.SHOW) console.log(kind, status, elapsed);
-        return { status, prompt: elapsed < 1500 };
+        return { status, prompt: Date.now() - started < 1500 };
       };
       for (const bindingId of bindings) {
         const results = await Promise.all([
@@ -1590,25 +1588,28 @@ describe('a flood of requests by one person', () => {
     try {
       await blocker.query('BEGIN');
       await blocker.query('LOCK TABLE notices IN SHARE MODE');
-      // Two members use all three places.
+      // Two members use all three places, and one request waits.
       const members = [
         tenant.administrator,
         tenant.administrator,
         tenant.editor,
+        tenant.editor,
       ].map((client) => send(new Author(client, tenant.id)));
-      for (let waiting = 0; waiting < 3;) {
+      const waiting = async () => {
         const { rowCount } = await bench.admin.query(
           `SELECT FROM pg_locks WHERE NOT granted
              AND relation = 'notices'::regclass`,
         );
-        waiting = rowCount ?? 0;
-        await delay(20);
-      }
+        return rowCount;
+      };
+      while ((await waiting()) !== 3) await delay(20);
+      await delay(200);
+      expect(await waiting()).toBe(3);
       const answer = await Promise.race([send(outsider), delay(1000)]);
       expect(answer).toMatchObject(notFound);
       await blocker.query('COMMIT');
       const statuses = (await Promise.all(members)).map(({ status }) => status);
-      expect(statuses).toEqual([201, 201, 201]);
+      expect(statuses).toEqual([201, 201, 201, 201]);
     } finally {
       await blocker.end();
     }
