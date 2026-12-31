@@ -71,8 +71,6 @@ test('media, campaign approval, logo and publishing', async ({
   await file.setInputFiles({
     name: 'bakery.png',
     mimeType: 'image/png',
-    // The logo and this picture have the size of their boxes. Others would be
-    // resampled, which Chromium does not do equally in every tile.
     buffer: await pattern(page, 1080, 864),
   });
   await upload.click();
@@ -83,7 +81,7 @@ test('media, campaign approval, logo and publishing', async ({
     page.getByRole('listitem').filter({ hasText: '1080 × 864' }),
   ).toBeVisible();
   for (const [name, mimeType, buffer] of [
-    ['logo.png', 'image/png', await pattern(page, 720, 480)],
+    ['logo.png', 'image/png', await pattern(page, 600, 200)],
     ['clip.mp4', 'video/mp4', await clip()],
   ] as const) {
     await page.getByLabel(t('media.rightsNone')).check();

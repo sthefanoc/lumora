@@ -68,7 +68,7 @@ The styles isolate the preview from the console. Put console rules in `@layer co
 `pnpm --filter @lumora/e2e test:browser` runs Chromium against the built API, worker and console, with real PostgreSQL and storage and the test issuer. Each run creates its own database. It covers:
 
 - the first publishing journey from an empty platform, T04 and T05 through the console, and T05 for all 16 combinations of console and venue language,
-- the preview against the built player renderer: the same document and the same picture,
+- the preview against the built player renderer: the same document and, apart from the rounding of rescaled pictures, the same pixels,
 - the journey with the keyboard alone, with visible focus at each stop,
 - WCAG 2.2 AA rules of axe on every page and dialog in four languages, and no sideways scrolling at 320 CSS pixels,
 - sessions, the security policy, uploads, local times and language preferences.

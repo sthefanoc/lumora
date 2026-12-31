@@ -98,11 +98,15 @@ export async function expectPreviewMatchesPlayer(
       page.locator('.preview-canvas').screenshot(),
       player.screenshot(),
     ]);
-    // Leaves room for rounding, but not for anything that a person can see.
+    // Text must be identical. Chromium does not resample a picture equally in
+    // every tile, which changes the pixels of an edge slightly. A picture that
+    // is one pixel off differs much more, because the test pictures have a
+    // white area.
+    const hasPicture = (await page.locator('.preview-canvas img').count()) > 0;
     expect(
       await largestDifference(context, preview, screen),
       'Largest difference of a color channel, of 255',
-    ).toBeLessThanOrEqual(2);
+    ).toBeLessThanOrEqual(hasPicture ? 16 : 0);
   } finally {
     await setWidth('');
     await page.setViewportSize(viewport);
