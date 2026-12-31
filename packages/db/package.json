@@ -1,0 +1,27 @@
+{
+  "name": "@lumora/db",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./deploy": "./src/deploy.ts",
+    "./testing": "./src/testing.ts"
+  },
+  "scripts": {
+    "advance-generations": "node scripts/advance-generations.ts",
+    "generate": "prisma generate",
+    "migrate": "prisma migrate deploy",
+    "operators": "node scripts/operators.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@prisma/adapter-pg": "7.10.1",
+    "@prisma/client": "7.10.1",
+    "pg": "8.23.1"
+  },
+  "devDependencies": {
+    "@types/pg": "8.23.1",
+    "prisma": "7.10.1"
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "name": "@lumora/worker",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.ts",
+    "start": "node dist/main.js",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@lumora/contracts": "workspace:*",
+    "@lumora/db": "workspace:*",
+    "@lumora/signing": "workspace:*",
+    "@lumora/storage": "workspace:*",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/pg": "8.23.1",
+    "esbuild": "0.28.2",
+    "pg": "8.23.1"
+  }
+}

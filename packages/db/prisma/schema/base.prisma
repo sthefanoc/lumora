@@ -1,0 +1,17 @@
+// Each area has its own file in this directory. Row policies, column grants,
+// CHECK constraints and functions exist only in the migrations.
+//
+// Timestamps default to statement_timestamp() in the database. Prisma would send
+// its own value for now(), which the column grants forbid.
+
+generator client {
+  provider               = "prisma-client"
+  output                 = "../../src/generated"
+  moduleFormat           = "esm"
+  importFileExtension    = "ts"
+  generatedFileExtension = "ts"
+}
+
+datasource db {
+  provider = "postgresql"
+}
