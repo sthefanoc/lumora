@@ -1,0 +1,17 @@
+#!/bin/sh
+# The kernel sets the clock when the driver of the RTC loads, which can be
+# later than the start of this unit. Network time is better than the RTC, so a
+# clock that is already synchronized stays as it is.
+rtc=/sys/class/rtc/rtc0/since_epoch
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+  [ -e "$rtc" ] && break
+  sleep 0.5
+done
+if [ ! -e "$rtc" ]; then
+  echo 'no hardware clock' >&2
+  exit 0
+fi
+[ -e /run/systemd/timesync/synchronized ] && exit 0
+# Fails after a loss of the battery. The agent then does not trust the time.
+TZ=UTC /usr/sbin/hwclock --hctosys --utc --noadjfile || echo 'invalid hardware clock' >&2
+exit 0

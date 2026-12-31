@@ -76,6 +76,10 @@ Browser tests are named `*.browser.spec.ts`. Vitest excludes them, and the packa
 | `@lumora/storage` | Access to the private bucket, and upload and download URLs for one exact file. |
 | `@lumora/worker` | Processes uploads and compiles schedules. Its [guide](worker.md) covers host requirements, isolation and the queue. |
 | `@lumora/agent` | The offline player. Its [guide](player-agent.md) covers commands, configuration and storage. |
+| `@lumora/device` | The programs around the agent on the Raspberry Pi, such as the supervisor, and the image build. The [operator guide](player-operations.md) covers both. |
+| `@lumora/player-tests` | Simulated T01–T03 and the files for the runs on hardware. See the [test kit](player-test-kit.md). |
+
+The last two are in `device/` and `tests/player`. `pnpm simulate:player` runs the simulation, which takes minutes and is not part of `pnpm check`.
 
 The browser tests of the renderer use a small fake agent and synthetic media. Neither is part of a build.
 

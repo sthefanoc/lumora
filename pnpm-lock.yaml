@@ -167,6 +167,25 @@ importers:
         specifier: 8.23.1
         version: 8.23.1
 
+  device:
+    dependencies:
+      '@lumora/agent':
+        specifier: workspace:*
+        version: link:../apps/agent
+      '@lumora/contracts':
+        specifier: workspace:*
+        version: link:../packages/contracts
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@playwright/test':
+        specifier: 1.63.0
+        version: 1.63.0
+      vite:
+        specifier: 8.4.6
+        version: 8.4.6(@types/node@22.20.8)(esbuild@0.28.2)(jiti@2.7.0)
+
   packages/contracts:
     dependencies:
       zod:
@@ -253,6 +272,31 @@ importers:
       zod:
         specifier: 4.6.7
         version: 4.6.7
+
+  tests/player:
+    dependencies:
+      '@lumora/agent':
+        specifier: workspace:*
+        version: link:../../apps/agent
+      '@lumora/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@lumora/device':
+        specifier: workspace:*
+        version: link:../../device
+      '@lumora/i18n':
+        specifier: workspace:*
+        version: link:../../packages/i18n
+      '@lumora/schedule':
+        specifier: workspace:*
+        version: link:../../packages/schedule
+    devDependencies:
+      '@playwright/test':
+        specifier: 1.63.0
+        version: 1.63.0
+      vite:
+        specifier: 8.4.6
+        version: 8.4.6(@types/node@22.20.8)(esbuild@0.28.2)(jiti@2.7.0)
 
 packages:
 

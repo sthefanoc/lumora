@@ -1,0 +1,9 @@
+[Unit]
+Description=Set the system clock from the hardware clock
+After=systemd-timesyncd.service
+Before=lumora-agent.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/opt/lumora/bin/set-clock

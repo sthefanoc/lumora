@@ -1,6 +1,6 @@
 # Installation and operations
 
-This is a provisioning plan for the future implementation. The [development services](development.md#development-services) exist. Other setup scripts do not exist yet.
+This is the provisioning plan. Two parts exist: the [development services](development.md#development-services), and the image of the player and the setup of a device in the [player operator guide](player-operations.md).
 
 ## Lab baseline
 

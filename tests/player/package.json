@@ -1,0 +1,22 @@
+{
+  "name": "@lumora/player-tests",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "kit": "node src/kit-main.ts",
+    "simulate": "pnpm --filter @lumora/renderer build && playwright test",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@lumora/agent": "workspace:*",
+    "@lumora/contracts": "workspace:*",
+    "@lumora/device": "workspace:*",
+    "@lumora/i18n": "workspace:*",
+    "@lumora/schedule": "workspace:*"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.63.0",
+    "vite": "8.4.6"
+  }
+}

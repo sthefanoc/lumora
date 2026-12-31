@@ -21,6 +21,7 @@
     "generate": "pnpm --recursive --if-present run generate",
     "lint": "eslint --max-warnings 0 .",
     "test": "vitest run",
+    "simulate:player": "pnpm --filter @lumora/player-tests simulate",
     "test:browser": "pnpm --recursive run test:browser",
     "typecheck": "tsc --noEmit && pnpm --recursive run typecheck",
     "workspace:check": "node tools/check-workspace.ts"
